@@ -215,11 +215,12 @@ test('BiteBox Google Maps & Address Management Test Suite', async (t) => {
     assert.equal(order.deliveryAddress.coordinates.lat, 19.0620);
     assert.equal(order.deliveryAddress.coordinates.lng, 72.8390);
 
-    // Verify route waypoints terminate at the customer destination
+    // Verify route metadata preserves the customer destination without fabricating straight-line waypoints
     assert.ok(order.demoRoute && Array.isArray(order.demoRoute.waypoints));
-    const lastWaypoint = order.demoRoute.waypoints[order.demoRoute.waypoints.length - 1];
-    assert.equal(lastWaypoint[0], 19.0620);
-    assert.equal(lastWaypoint[1], 72.8390);
+    assert.equal(order.demoRoute.destination.lat, 19.0620);
+    assert.equal(order.demoRoute.destination.lng, 72.8390);
+    assert.equal(order.activeRoute.destination.lat, 19.0620);
+    assert.equal(order.activeRoute.destination.lng, 72.8390);
   });
 
   await t.test('9. Address controller deletes address safely', async () => {

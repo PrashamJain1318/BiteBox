@@ -18,9 +18,10 @@ import {
   ArrowRight,
   Sliders,
 } from 'lucide-react';
-import { apiFetch } from '../api/apiConfig';
+import { apiFetch, API_BASE_URL } from '../api/apiConfig';
 import LiveTrackingMap from './LiveTrackingMap';
 import Footer from '../components/layout/Footer';
+import { formatEtaClockTime } from '../utils/polyline';
 import '../style.css';
 
 export default function TrackOrderPage() {
@@ -117,6 +118,39 @@ export default function TrackOrderPage() {
     return () => clearInterval(pollInterval);
   }, [orderId, activeStep, fetchTrackingData]);
 
+  // Real-time SSE subscription for immediate GPS / status / route updates
+  useEffect(() => {
+    if (!orderId || typeof EventSource === 'undefined') return;
+    if (activeStep === 5 || activeStep === 0) return;
+
+    let source;
+    try {
+      source = new EventSource(`${API_BASE_URL}/orders/${orderId}/tracking/stream`, {
+        withCredentials: true,
+      });
+      source.onmessage = (event) => {
+        try {
+          const parsed = JSON.parse(event.data);
+          if (parsed?.data) {
+            setTracking(parsed.data);
+            setActiveStep(getStepNumber(parsed.data.orderStatus));
+            if (typeof parsed.data.remainingSeconds === 'number') {
+              setRemainingSeconds(parsed.data.remainingSeconds);
+            }
+          }
+        } catch {
+          // ignore malformed SSE frame
+        }
+      };
+    } catch {
+      // Fallback polling handles updates automatically
+    }
+
+    return () => {
+      if (source) source.close();
+    };
+  }, [orderId, activeStep]);
+
   useEffect(() => {
     if (remainingSeconds <= 0 || activeStep === 5 || activeStep === 0) return;
     const secondTimer = setInterval(() => {
@@ -128,11 +162,61 @@ export default function TrackOrderPage() {
   const formatCountdown = (totalSecs) => {
     if (activeStep === 5) return 'Delivered • Enjoy your meal!';
     if (activeStep === 0) return 'Order Cancelled';
+    if (tracking && tracking.etaAvailable === false && tracking.routeStatus !== 'ready') {
+      return 'Calculating road ETA...';
+    }
     if (totalSecs <= 0) return 'Arriving momentarily...';
     const mins = Math.floor(totalSecs / 60);
     const secs = totalSecs % 60;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} mins`;
+    const arrivalClock = formatEtaClockTime(
+      tracking?.estimatedDeliveryAt || Date.now() + totalSecs * 1000
+    );
+    const countdownStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} mins`;
+    return arrivalClock ? `${arrivalClock} (${countdownStr})` : countdownStr;
   };
+
+  const handleRouteResolved = useCallback(
+    async (resolvedRoute) => {
+      if (!orderId || !resolvedRoute) return;
+      try {
+        const res = await apiFetch(`/orders/${orderId}/route/recalculate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ resolvedRoute }),
+        });
+        const data = await res.json();
+        if (data.success && data.data) {
+          setTracking(data.data);
+          if (typeof data.data.remainingSeconds === 'number') {
+            setRemainingSeconds(data.data.remainingSeconds);
+          }
+        }
+      } catch {
+        // Local client route still renders cleanly in LiveTrackingMap
+      }
+    },
+    [orderId]
+  );
+
+  const handleRetryRoute = useCallback(async () => {
+    if (!orderId) return;
+    try {
+      const res = await apiFetch(`/orders/${orderId}/route/recalculate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (data.data) {
+        setTracking(data.data);
+        if (typeof data.data.remainingSeconds === 'number') {
+          setRemainingSeconds(data.data.remainingSeconds);
+        }
+      }
+    } catch {
+      // LiveTrackingMap also attempts Google Maps JS routing & shows retry error
+    }
+  }, [orderId]);
 
   const handleDemoAdvance = async (targetStatus) => {
     if (!orderId || isDemoAdvancing) return;
@@ -267,9 +351,13 @@ export default function TrackOrderPage() {
                 <span className="bb-pill-badge">
                   <Clock size={13} /> ETA: {formatCountdown(remainingSeconds)}
                 </span>
-                {isSimulated && (
+                {isSimulated ? (
                   <span className="bb-sim-badge">
                     <Info size={13} /> SIMULATED DEMO TRACKING
+                  </span>
+                ) : (
+                  <span className="bb-sim-badge live-gps">
+                    <Info size={13} /> LIVE GPS TRACKING
                   </span>
                 )}
               </div>
@@ -322,13 +410,19 @@ export default function TrackOrderPage() {
                 <h3>Live Delivery Map</h3>
                 <p>
                   {isSimulated
-                    ? 'Demo mode: Rider progression along street waypoints is simulated for demonstration purposes.'
-                    : 'Showing restaurant, delivery destination, and active courier route.'}
+                    ? 'Demo mode: Delivery partner movement is simulated along the actual Google Maps road route.'
+                    : 'Live GPS tracking: Displaying delivery partner coordinates and active road route.'}
                 </p>
               </div>
             </div>
 
-            <LiveTrackingMap tracking={tracking} activeStep={activeStep} orderId={orderId} />
+            <LiveTrackingMap
+              tracking={tracking}
+              activeStep={activeStep}
+              orderId={orderId}
+              onRouteResolved={handleRouteResolved}
+              onRetryRoute={handleRetryRoute}
+            />
           </section>
 
           {/* Delivery Partner Section */}

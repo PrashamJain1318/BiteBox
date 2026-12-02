@@ -4,11 +4,21 @@ import crypto from 'crypto';
 import { Order } from '../models/Order.js';
 import { Coupon } from '../models/Coupon.js';
 import { SUPPORTED_CITIES } from '../models/City.js';
+import { ALL_CITIES_RESTAURANTS, getRestaurantById } from '../data/multiCityRestaurants.js';
 import { calculateOrderPricing } from '../utils/pricingCalculator.js';
 import {
+  applyLiveRiderLocation,
+  applyRouteToOrder,
   createSimulationSchedule,
   evaluateOrderTracking,
 } from '../utils/deliverySimulator.js';
+import {
+  ROUTE_ERROR_CODES,
+  computeDrivingRoute,
+  decodeEncodedPolyline,
+  normalizeCoordinate,
+  validateCoordinates,
+} from '../services/routingService.js';
 import {
   assignDeliveryPartner,
   releaseDeliveryPartner,
@@ -20,6 +30,56 @@ seedDeliveryPartners().catch(() => {});
 
 // In-memory fallback orders store for resilient offline dev support
 export let fallbackOrders = [];
+
+// Real-time SSE tracking subscribers keyed by orderId
+const trackingSubscribers = new Map();
+
+export function emitTrackingUpdate(orderId, trackingPayload) {
+  if (!orderId || !trackingPayload) return;
+  const subs = trackingSubscribers.get(orderId);
+  if (!subs || subs.size === 0) return;
+
+  const eventData = `data: ${JSON.stringify({ type: 'tracking_update', data: trackingPayload })}\n\n`;
+  for (const res of subs) {
+    try {
+      res.write(eventData);
+    } catch {
+      subs.delete(res);
+    }
+  }
+}
+
+async function findOrderRecord(id) {
+  if (isDbConnected()) {
+    return Order.findOne({
+      $or: [{ _id: mongoose.isValidObjectId(id) ? id : null }, { orderId: id }],
+    });
+  }
+  return fallbackOrders.find((o) => o._id === id || o.orderId === id) || null;
+}
+
+function resolveRestaurantCoordinates(items, cityConfig) {
+  const firstItem = Array.isArray(items) ? items[0] : null;
+  const itemCoords = normalizeCoordinate(firstItem?.restaurantCoords);
+  if (itemCoords) return itemCoords;
+
+  if (firstItem?.restaurantId) {
+    const foundById = getRestaurantById(firstItem.restaurantId);
+    const coords = normalizeCoordinate(foundById?.coordinates);
+    if (coords) return coords;
+  }
+
+  if (firstItem?.restaurantName) {
+    const targetName = String(firstItem.restaurantName).trim().toLowerCase();
+    const foundByName = ALL_CITIES_RESTAURANTS.find(
+      (r) => r.name.toLowerCase() === targetName
+    );
+    const coords = normalizeCoordinate(foundByName?.coordinates);
+    if (coords) return coords;
+  }
+
+  return normalizeCoordinate(cityConfig?.coordinates) || { lat: 19.0596, lng: 72.8295 };
+}
 
 // Helper to check MongoDB connection state
 const isDbConnected = () => mongoose.connection.readyState === 1;
@@ -224,12 +284,11 @@ export const createOrder = async (req, res) => {
       }
     }
 
-    // Determine restaurant coordinates from city configuration or item coordinates
+    // Determine restaurant coordinates from item coordinates, catalog lookup, or city configuration
     const cityConfig = restaurantCitySlug
       ? SUPPORTED_CITIES.find((c) => c.slug === restaurantCitySlug || c.name.toLowerCase() === restaurantCitySlug)
       : null;
-    const defaultRestCoords = cityConfig?.coordinates || { lat: 19.0596, lng: 72.8295 };
-    const restCoords = items[0]?.restaurantCoords || defaultRestCoords;
+    const restCoords = resolveRestaurantCoordinates(items, cityConfig);
 
     // Clean and sanitize delivery address (removes client _id strings)
     const hasValidCoords =
@@ -286,6 +345,13 @@ export const createOrder = async (req, res) => {
     };
 
     const placedAt = new Date();
+    const routeResult =
+      sanitizedAddress.coordinates && process.env.GOOGLE_MAPS_API_KEY
+        ? await computeDrivingRoute(restCoords, sanitizedAddress.coordinates, {
+            timeoutMs: 4500,
+          })
+        : null;
+
     const simSchedule = createSimulationSchedule(placedAt, {
       restaurantName: sanitizedItems[0]?.restaurantName || 'BiteBox Partner Kitchen',
       restaurantCoordinates: restCoords,
@@ -293,6 +359,7 @@ export const createOrder = async (req, res) => {
         sanitizedAddress.fullAddress ||
         `${sanitizedAddress.addressLine}, ${sanitizedAddress.area}`,
       destinationCoordinates: sanitizedAddress.coordinates,
+      routeResult,
     });
 
     // 3. For Cash on Delivery (COD)
@@ -657,9 +724,22 @@ export const demoAdvanceOrder = async (req, res) => {
       });
     }
 
+    const now = Date.now();
+    const assignmentSec = order.assignmentDurationSeconds || 18;
+    const prepSec = order.prepDurationSeconds || 180;
+    const explicitTotal = Number(order.totalDeliveryDurationSeconds) || 0;
+    const prepStart = assignmentSec + 40;
+    const outForDeliveryStart =
+      explicitTotal > 0
+        ? Math.max(prepStart + 30, Math.floor(explicitTotal * 0.4))
+        : assignmentSec + prepSec;
+
     if (targetStatus === 'reset') {
       order.orderStatus = 'placed';
-      order.placedAt = new Date();
+      order.placedAt = new Date(now);
+      order.trackingMode = 'simulated';
+      order.demoSimulation = true;
+      order.liveRiderLocation = undefined;
       order.deliveryPartner = null;
       order.deliveryPartnerAssignedAt = null;
       order.deliveryCompletedAt = null;
@@ -670,21 +750,26 @@ export const demoAdvanceOrder = async (req, res) => {
         order.deliveryPartner = await assignDeliveryPartner(order.orderId);
       }
       order.orderStatus = 'confirmed';
-      order.deliveryPartnerAssignedAt = new Date();
+      order.deliveryPartnerAssignedAt = new Date(now);
+      order.placedAt = new Date(now - (assignmentSec + 2) * 1000);
     } else if (targetStatus === 'preparing') {
       if (!order.deliveryPartner) {
         order.deliveryPartner = await assignDeliveryPartner(order.orderId);
       }
       order.orderStatus = 'preparing';
+      order.placedAt = new Date(now - (prepStart + 5) * 1000);
     } else if (targetStatus === 'out_for_delivery') {
       if (!order.deliveryPartner) {
         order.deliveryPartner = await assignDeliveryPartner(order.orderId);
       }
       order.orderStatus = 'out_for_delivery';
+      order.placedAt = new Date(now - (outForDeliveryStart + 3) * 1000);
+      const routeDur = order.activeRoute?.durationSeconds || 420;
+      order.estimatedDeliveryAt = new Date(now + routeDur * 1000);
     } else if (targetStatus === 'delivered') {
       order.orderStatus = 'delivered';
-      order.deliveryCompletedAt = new Date();
-      order.deliveredAt = new Date();
+      order.deliveryCompletedAt = new Date(now);
+      order.deliveredAt = new Date(now);
       await releaseDeliveryPartner(order.orderId);
     }
 
@@ -693,6 +778,7 @@ export const demoAdvanceOrder = async (req, res) => {
     }
 
     const trackingData = await evaluateOrderTracking(order);
+    emitTrackingUpdate(order.orderId, trackingData);
 
     return res.status(200).json({
       success: true,
@@ -813,16 +899,340 @@ export const updateOrderStatus = async (req, res) => {
       await order.save();
     }
 
+    const trackingData = await evaluateOrderTracking(order);
+    emitTrackingUpdate(order.orderId, trackingData);
+
     return res.status(200).json({
       success: true,
       message: `Order status updated to ${status}.`,
       order,
+      tracking: trackingData,
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
       message: 'Failed to update order status.',
       error: error.message,
+    });
+  }
+};
+
+/**
+ * @desc    Real-time Server-Sent Events (SSE) stream for live order tracking
+ * @route   GET /api/v1/orders/:id/tracking/stream
+ * @access  Private / OptionalAuth
+ */
+export const streamOrderTracking = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const order = await findOrderRecord(id);
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found.' });
+    }
+
+    const userId = req.user ? (req.user._id || req.user.id) : null;
+    if (
+      req.user &&
+      order.user &&
+      order.user.toString() !== userId?.toString() &&
+      req.user.role !== 'admin'
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to stream tracking for this order.',
+      });
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    if (typeof res.flushHeaders === 'function') {
+      res.flushHeaders();
+    }
+
+    const key = order.orderId;
+    if (!trackingSubscribers.has(key)) {
+      trackingSubscribers.set(key, new Set());
+    }
+    trackingSubscribers.get(key).add(res);
+
+    const initialTracking = await evaluateOrderTracking(order);
+    res.write(`data: ${JSON.stringify({ type: 'tracking_snapshot', data: initialTracking })}\n\n`);
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        clearInterval(heartbeat);
+      }
+    }, 15000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      const set = trackingSubscribers.get(key);
+      if (set) {
+        set.delete(res);
+        if (set.size === 0) trackingSubscribers.delete(key);
+      }
+    });
+  } catch (error) {
+    if (!res.headersSent) {
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to open tracking stream.',
+        error: error.message,
+      });
+    }
+  }
+};
+
+/**
+ * @desc    Receive authorized real-time GPS coordinates from delivery partner app
+ * @route   POST /api/v1/orders/:id/rider-location
+ * @access  Private (Delivery Partner / Admin / Authorized Partner Token)
+ */
+export const updateRiderLocation = async (req, res) => {
+  try {
+    const partnerSecret = process.env.DELIVERY_PARTNER_SECRET;
+    const providedPartnerToken = req.headers?.['x-partner-token'];
+    const hasValidPartnerToken =
+      Boolean(partnerSecret) && providedPartnerToken === partnerSecret;
+    const hasAuthorizedRole =
+      req.user && ['admin', 'delivery_partner'].includes(req.user.role);
+
+    if (!hasValidPartnerToken && !hasAuthorizedRole) {
+      const status = req.user ? 403 : 401;
+      return res.status(status).json({
+        success: false,
+        message: req.user
+          ? 'Only authorized delivery partners or admins can publish rider GPS coordinates.'
+          : 'Authentication required to publish delivery partner GPS coordinates.',
+      });
+    }
+
+    const { id } = req.params;
+    const order = await findOrderRecord(id);
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found.' });
+    }
+
+    const result = await applyLiveRiderLocation(order, req.body, {
+      deviationThresholdMeters: req.body?.deviationThresholdMeters,
+      routeComputer: req.routeComputer,
+    });
+
+    if (!result.success) {
+      return res.status(400).json({
+        success: false,
+        code: result.error?.code,
+        message: result.error?.message || 'Invalid rider GPS coordinates.',
+      });
+    }
+
+    if (typeof order.save === 'function') {
+      await order.save();
+    }
+
+    const trackingData = await evaluateOrderTracking(order);
+    emitTrackingUpdate(order.orderId, trackingData);
+
+    return res.status(200).json({
+      success: true,
+      recalculated: result.recalculated,
+      deviationMeters: result.deviationMeters,
+      thresholdMeters: result.thresholdMeters,
+      recalculationError: result.recalculationError,
+      data: trackingData,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to process rider GPS location update.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * @desc    Recalculate (or retry) road-based delivery route for an order
+ * @route   POST /api/v1/orders/:id/route/recalculate
+ * @access  Private / OptionalAuth
+ */
+export const recalculateOrderRoute = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const order = await findOrderRecord(id);
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found.' });
+    }
+
+    const { origin: customOrigin, resolvedRoute } = req.body || {};
+
+    // Allow persisting a verified Google Maps JS SDK road route (e.g., when server key is referrer-restricted)
+    if (resolvedRoute && typeof resolvedRoute === 'object') {
+      const encodedPolyline = String(resolvedRoute.encodedPolyline || '');
+      const decoded = encodedPolyline ? decodeEncodedPolyline(encodedPolyline) : [];
+      const waypoints =
+        decoded.length >= 2
+          ? decoded
+          : Array.isArray(resolvedRoute.waypoints)
+          ? resolvedRoute.waypoints
+          : [];
+
+      const distanceMeters = Number(resolvedRoute.distanceMeters) || 0;
+      const durationSeconds = Number(resolvedRoute.durationSeconds) || 0;
+      const steps = Array.isArray(resolvedRoute.steps) ? resolvedRoute.steps : [];
+
+      if (waypoints.length < 2 || (!encodedPolyline && steps.length === 0) || distanceMeters <= 0) {
+        return res.status(400).json({
+          success: false,
+          code: ROUTE_ERROR_CODES.NO_ROUTE_FOUND,
+          message: 'Verified Google road route geometry and steps are required.',
+        });
+      }
+
+      applyRouteToOrder(
+        order,
+        {
+          success: true,
+          route: {
+            source: 'google_directions_js',
+            encodedPolyline,
+            waypoints,
+            distanceMeters,
+            durationSeconds,
+            steps,
+            calculatedAt: new Date(),
+          },
+        },
+        { isRecalculation: Boolean(req.body?.isDeviationRecalculation) }
+      );
+
+      if (typeof order.save === 'function') {
+        await order.save();
+      }
+
+      const trackingData = await evaluateOrderTracking(order);
+      emitTrackingUpdate(order.orderId, trackingData);
+
+      return res.status(200).json({
+        success: true,
+        data: trackingData,
+      });
+    }
+
+    // Server-side Google Routes API calculation
+    const restaurantCoords = normalizeCoordinate(
+      order.activeRoute?.restaurant || order.demoRoute?.restaurant
+    );
+    const liveRiderCoords =
+      order.trackingMode === 'live_gps' ? normalizeCoordinate(order.liveRiderLocation) : null;
+    const originCoords = normalizeCoordinate(customOrigin) || liveRiderCoords || restaurantCoords;
+    const destCoords = normalizeCoordinate(
+      order.activeRoute?.destination ||
+        order.demoRoute?.destination ||
+        order.deliveryAddress?.coordinates
+    );
+
+    const originCheck = validateCoordinates(
+      originCoords,
+      liveRiderCoords ? 'rider' : 'restaurant'
+    );
+    if (!originCheck.valid) {
+      const errorResult = { success: false, error: { code: originCheck.code, message: originCheck.message } };
+      applyRouteToOrder(order, errorResult);
+      return res.status(400).json({ success: false, error: errorResult.error });
+    }
+
+    const destCheck = validateCoordinates(destCoords, 'destination');
+    if (!destCheck.valid) {
+      const errorResult = { success: false, error: { code: destCheck.code, message: destCheck.message } };
+      applyRouteToOrder(order, errorResult);
+      return res.status(400).json({ success: false, error: errorResult.error });
+    }
+
+    const routeComputer = req.routeComputer || computeDrivingRoute;
+    const routeResult = await routeComputer(originCheck.coords, destCheck.coords, {
+      originRole: liveRiderCoords ? 'rider' : 'restaurant',
+      destinationRole: 'destination',
+    });
+
+    if (!routeResult.success) {
+      if (!order.activeRoute || order.activeRoute.status !== 'ready') {
+        applyRouteToOrder(order, routeResult);
+        if (typeof order.save === 'function') {
+          await order.save();
+        }
+      }
+      return res.status(502).json({
+        success: false,
+        error: routeResult.error,
+        data: await evaluateOrderTracking(order),
+      });
+    }
+
+    const isDeviationRecalc = Boolean(customOrigin || liveRiderCoords);
+    applyRouteToOrder(order, routeResult, { isRecalculation: isDeviationRecalc });
+
+    if (typeof order.save === 'function') {
+      await order.save();
+    }
+
+    const trackingData = await evaluateOrderTracking(order);
+    emitTrackingUpdate(order.orderId, trackingData);
+
+    return res.status(200).json({
+      success: true,
+      data: trackingData,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to recalculate delivery route.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * @desc    Compute a driving route via server-side Google Routes API
+ * @route   POST /api/v1/orders/routes/compute
+ * @access  Public / OptionalAuth
+ */
+export const computeRouteProxy = async (req, res) => {
+  try {
+    const { origin, destination } = req.body || {};
+    const routeComputer = req.routeComputer || computeDrivingRoute;
+    const result = await routeComputer(origin, destination, {
+      originRole: 'restaurant',
+      destinationRole: 'destination',
+    });
+
+    if (!result.success) {
+      const status =
+        result.error?.code === ROUTE_ERROR_CODES.INVALID_COORDINATES ||
+        result.error?.code === ROUTE_ERROR_CODES.MISSING_RESTAURANT_COORDINATES ||
+        result.error?.code === ROUTE_ERROR_CODES.MISSING_DELIVERY_COORDINATES
+          ? 400
+          : 502;
+      return res.status(status).json({
+        success: false,
+        error: result.error,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      route: result.route,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: {
+        code: ROUTE_ERROR_CODES.NETWORK_ERROR,
+        message: error.message || 'Failed to compute route.',
+      },
     });
   }
 };

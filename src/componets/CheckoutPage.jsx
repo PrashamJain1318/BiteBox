@@ -430,6 +430,7 @@ export default function CheckoutPage() {
             name: i.name,
             price: Number(i.price) || 0,
             image: i.img,
+            restaurantId: i.restaurantId,
             restaurantName: i.restaurantName,
             restaurantCity: i.restaurantCity || cartRestaurantCity,
             restaurantCitySlug: i.restaurantCitySlug || cartRestaurantCitySlug,

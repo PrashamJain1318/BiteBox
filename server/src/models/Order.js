@@ -201,7 +201,7 @@ const orderSchema = new mongoose.Schema(
     deliveredAt: {
       type: Date,
     },
-    // Delivery Partner & Demo Simulation Fields
+    // Delivery Partner, Road Routing & Live/Simulated Tracking Fields
     deliveryPartner: {
       id: { type: String },
       name: { type: String },
@@ -223,34 +223,100 @@ const orderSchema = new mongoose.Schema(
       type: Number,
       default: 18,
     },
+    prepDurationSeconds: {
+      type: Number,
+      default: 180,
+    },
     totalDeliveryDurationSeconds: {
       type: Number,
-      default: 540,
+      default: 0,
+    },
+    trackingMode: {
+      type: String,
+      enum: ['simulated', 'live_gps'],
+      default: 'simulated',
     },
     demoSimulation: {
       type: Boolean,
       default: true,
     },
-    demoRoute: {
+    liveRiderLocation: {
+      lat: { type: Number },
+      lng: { type: Number },
+      heading: { type: Number, default: 0 },
+      speedKmh: { type: Number, default: 0 },
+      accuracyMeters: { type: Number },
+      updatedAt: { type: Date },
+    },
+    activeRoute: {
+      status: {
+        type: String,
+        enum: ['ready', 'unavailable', 'pending'],
+        default: 'pending',
+      },
+      source: {
+        type: String,
+        enum: ['google_routes_api', 'google_directions_js', 'unavailable'],
+        default: 'unavailable',
+      },
+      error: {
+        code: { type: String },
+        message: { type: String },
+      },
+      encodedPolyline: { type: String, default: '' },
+      waypoints: {
+        type: [[Number]],
+        default: [],
+      },
+      distanceMeters: { type: Number, default: 0 },
+      durationSeconds: { type: Number, default: 0 },
+      steps: [
+        {
+          index: { type: Number },
+          instruction: { type: String },
+          maneuver: { type: String },
+          distanceMeters: { type: Number },
+          durationSeconds: { type: Number },
+          startLocation: {
+            lat: { type: Number },
+            lng: { type: Number },
+          },
+          endLocation: {
+            lat: { type: Number },
+            lng: { type: Number },
+          },
+          cumulativeDistanceStartMeters: { type: Number },
+          cumulativeDistanceEndMeters: { type: Number },
+        },
+      ],
       restaurant: {
         name: { type: String, default: 'BiteBox Partner Kitchen' },
-        lat: { type: Number, default: 12.9352 },
-        lng: { type: Number, default: 77.6245 },
+        lat: { type: Number },
+        lng: { type: Number },
       },
       destination: {
         address: { type: String, default: 'Delivery Address' },
-        lat: { type: Number, default: 12.9279 },
-        lng: { type: Number, default: 77.6385 },
+        lat: { type: Number },
+        lng: { type: Number },
+      },
+      calculatedAt: { type: Date },
+      lastRecalculatedAt: { type: Date },
+      recalculationCount: { type: Number, default: 0 },
+    },
+    demoRoute: {
+      restaurant: {
+        name: { type: String, default: 'BiteBox Partner Kitchen' },
+        lat: { type: Number },
+        lng: { type: Number },
+      },
+      destination: {
+        address: { type: String, default: 'Delivery Address' },
+        lat: { type: Number },
+        lng: { type: Number },
       },
       waypoints: {
         type: [[Number]],
-        default: [
-          [12.9352, 77.6245],
-          [12.9338, 77.628],
-          [12.9315, 77.632],
-          [12.9298, 77.6355],
-          [12.9279, 77.6385],
-        ],
+        default: [],
       },
     },
   },

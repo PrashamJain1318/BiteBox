@@ -6,8 +6,6 @@ import {
   interpolateRoutePosition,
   DEMO_ASSIGNMENT_MIN_SECONDS,
   DEMO_ASSIGNMENT_MAX_SECONDS,
-  DEMO_DELIVERY_MIN_SECONDS,
-  DEMO_DELIVERY_MAX_SECONDS,
   DEFAULT_DEMO_ROUTE,
 } from '../server/src/utils/deliverySimulator.js';
 import {
@@ -21,11 +19,33 @@ import {
   demoAdvanceOrder,
 } from '../server/src/controllers/orderController.js';
 
+const SAMPLE_ROAD_WAYPOINTS = [
+  [12.9352, 77.6245],
+  [12.9352, 77.6268],
+  [12.9338, 77.6285],
+  [12.9315, 77.632],
+  [12.9298, 77.6355],
+  [12.9279, 77.6385],
+];
+
 test('BiteBox Order Tracking & Delivery Simulation Test Suite', async (t) => {
-  // 1. Simulation Schedule Generation
-  await t.test('1. Simulation schedule generates valid assignment and delivery durations', () => {
+  // 1. Simulation Schedule Generation (with real road route duration)
+  await t.test('1. Simulation schedule generates valid assignment and dynamic road-based durations', () => {
     const placedAt = new Date();
-    const schedule = createSimulationSchedule(placedAt);
+    const schedule = createSimulationSchedule(placedAt, {
+      prepDurationSeconds: 180,
+      routeResult: {
+        success: true,
+        route: {
+          source: 'google_routes_api',
+          encodedPolyline: 'mock_poly',
+          waypoints: SAMPLE_ROAD_WAYPOINTS,
+          distanceMeters: 3200,
+          durationSeconds: 510,
+          steps: [],
+        },
+      },
+    });
 
     assert.ok(
       schedule.assignmentDurationSeconds >= DEMO_ASSIGNMENT_MIN_SECONDS &&
@@ -33,10 +53,9 @@ test('BiteBox Order Tracking & Delivery Simulation Test Suite', async (t) => {
       `Assignment duration ${schedule.assignmentDurationSeconds} should be between ${DEMO_ASSIGNMENT_MIN_SECONDS} and ${DEMO_ASSIGNMENT_MAX_SECONDS}`
     );
 
-    assert.ok(
-      schedule.totalDeliveryDurationSeconds >= DEMO_DELIVERY_MIN_SECONDS &&
-        schedule.totalDeliveryDurationSeconds <= DEMO_DELIVERY_MAX_SECONDS,
-      `Total duration ${schedule.totalDeliveryDurationSeconds} should be between ${DEMO_DELIVERY_MIN_SECONDS} and ${DEMO_DELIVERY_MAX_SECONDS}`
+    assert.equal(
+      schedule.totalDeliveryDurationSeconds,
+      schedule.assignmentDurationSeconds + 180 + 510
     );
 
     const expectedEst = new Date(
@@ -47,6 +66,7 @@ test('BiteBox Order Tracking & Delivery Simulation Test Suite', async (t) => {
       expectedEst.getTime()
     );
     assert.equal(schedule.demoSimulation, true);
+    assert.equal(schedule.activeRoute.status, 'ready');
     assert.ok(schedule.demoRoute.waypoints.length >= 4);
   });
 
@@ -154,7 +174,7 @@ test('BiteBox Order Tracking & Delivery Simulation Test Suite', async (t) => {
   });
 
   // 8. Lifecycle Step 4: Out for Delivery (Rider Moving on Map)
-  await t.test('8. Order moves to out_for_delivery and computes intermediate GPS coordinates', async () => {
+  await t.test('8. Order moves to out_for_delivery and computes intermediate coordinates along road route', async () => {
     const order = {
       orderId: 'BB-TEST-STEP4',
       placedAt: new Date(Date.now() - 360000), // 360 seconds into a 540s delivery (~66% total time)
@@ -164,6 +184,14 @@ test('BiteBox Order Tracking & Delivery Simulation Test Suite', async (t) => {
       deliveryPartner: { name: 'Amit Verma', phone: '+91 98234 56789' },
       paymentMethod: 'cod',
       paymentStatus: 'unpaid',
+      activeRoute: {
+        status: 'ready',
+        waypoints: SAMPLE_ROAD_WAYPOINTS,
+        distanceMeters: 2400,
+        durationSeconds: 324,
+        restaurant: DEFAULT_DEMO_ROUTE.restaurant,
+        destination: DEFAULT_DEMO_ROUTE.destination,
+      },
     };
 
     const tracking = await evaluateOrderTracking(order);
@@ -198,8 +226,8 @@ test('BiteBox Order Tracking & Delivery Simulation Test Suite', async (t) => {
   });
 
   // 10. Route Interpolation Math
-  await t.test('10. interpolateRoutePosition interpolates accurately between route waypoints', () => {
-    const waypoints = DEFAULT_DEMO_ROUTE.waypoints;
+  await t.test('10. interpolateRoutePosition interpolates accurately between road polyline waypoints', () => {
+    const waypoints = SAMPLE_ROAD_WAYPOINTS;
     const startLoc = interpolateRoutePosition(waypoints, 0.0);
     const midLoc = interpolateRoutePosition(waypoints, 0.5);
     const endLoc = interpolateRoutePosition(waypoints, 1.0);
@@ -305,10 +333,9 @@ test('BiteBox Order Tracking & Delivery Simulation Test Suite', async (t) => {
     assert.equal(responseJson.order.orderStatus, 'placed');
     assert.equal(responseJson.order.paymentMethod, 'cod');
     assert.equal(responseJson.order.paymentStatus, 'unpaid');
-    assert.ok(responseJson.order.estimatedDeliveryAt);
     assert.ok(responseJson.order.assignmentDurationSeconds >= 15);
-    assert.ok(responseJson.order.totalDeliveryDurationSeconds >= 480);
-    assert.ok(responseJson.order.demoRoute.waypoints.length > 0);
+    assert.ok(responseJson.order.activeRoute);
+    assert.equal(responseJson.order.demoRoute.waypoints.length, 0);
   });
 
   // 14. Controller getOrderTracking endpoint
