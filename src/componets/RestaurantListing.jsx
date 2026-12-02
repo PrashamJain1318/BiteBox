@@ -1,5 +1,19 @@
-import { useState, useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Search,
+  SlidersHorizontal,
+  ChevronDown,
+  Zap,
+  Star,
+  Leaf,
+  Tag,
+  X,
+  UtensilsCrossed,
+  Check,
+  Compass,
+} from 'lucide-react';
+import RestaurantCard from '../components/common/RestaurantCard';
 
 export default function RestaurantListing({
   restaurants = [],
@@ -8,102 +22,89 @@ export default function RestaurantListing({
   activeCity = null,
   onClearCity = () => {},
 }) {
-  const [search, setSearch] = useState('')
-  const [sortBy, setSortBy] = useState('relevance') // 'relevance' | 'rating' | 'delivery' | 'cost_asc' | 'cost_desc'
-  const [isFastDeliveryOnly, setIsFastDeliveryOnly] = useState(false)
-  const [isRating4Plus, setIsRating4Plus] = useState(false)
-  const [isPureVegOnly, setIsPureVegOnly] = useState(false)
-  const [hasOffersOnly, setHasOffersOnly] = useState(false)
-  const [priceFilter, setPriceFilter] = useState('all') // 'all' | 'under200' | '200to350' | 'above350'
-  const [isSortDropdownOpen, setIsSortDropdownOpen] = useState(false)
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState('relevance');
+  const [isFastDeliveryOnly, setIsFastDeliveryOnly] = useState(false);
+  const [isRating4Plus, setIsRating4Plus] = useState(false);
+  const [isPureVegOnly, setIsPureVegOnly] = useState(false);
+  const [hasOffersOnly, setHasOffersOnly] = useState(false);
+  const [priceFilter, setPriceFilter] = useState('all');
+  const [isSortDropdownOpen, setIsSortDropdownOpen] = useState(false);
 
-  // Filter & Sort Pipeline
   const filteredAndSortedRestaurants = useMemo(() => {
-    let list = [...restaurants]
+    let list = [...restaurants];
 
-    // 1. Search Query
-    const query = search.trim().toLowerCase()
+    const query = search.trim().toLowerCase();
     if (query) {
       list = list.filter((r) => {
         const matchesBasic =
           r.name.toLowerCase().includes(query) ||
           r.cuisine.toLowerCase().includes(query) ||
           r.location.toLowerCase().includes(query) ||
-          r.description.toLowerCase().includes(query)
+          (r.description && r.description.toLowerCase().includes(query));
 
-        // Check if menu has any dish matching search
         const matchesMenu = r.menu?.some(
           (m) =>
             m.name.toLowerCase().includes(query) ||
-            m.desc.toLowerCase().includes(query) ||
-            m.category.toLowerCase().includes(query)
-        )
+            (m.desc && m.desc.toLowerCase().includes(query)) ||
+            (m.category && m.category.toLowerCase().includes(query))
+        );
 
-        return matchesBasic || matchesMenu
-      })
+        return matchesBasic || matchesMenu;
+      });
     }
 
-    // 2. Active Category (from circular food categories carousel)
     if (activeCategory) {
       list = list.filter((r) => {
-        const cuisine = r.cuisine.toLowerCase()
-        const desc = r.description.toLowerCase()
+        const cuisine = (r.cuisine || '').toLowerCase();
+        const desc = (r.description || '').toLowerCase();
+        const menuCats = r.menu?.map((m) => (m.category || '').toLowerCase()) || [];
 
-        if (activeCategory === 'pizza') return cuisine.includes('pizza') || desc.includes('pizza')
-        if (activeCategory === 'burger') return cuisine.includes('burger') || desc.includes('burger')
-        if (activeCategory === 'sandwich') return cuisine.includes('sandwich') || desc.includes('sandwich')
-        if (activeCategory === 'beverages') return cuisine.includes('beverage') || cuisine.includes('shake') || cuisine.includes('boba') || cuisine.includes('coffee')
-        if (activeCategory === 'biryani') return cuisine.includes('indian') || desc.includes('keema') || desc.includes('spiced')
-        if (activeCategory === 'south-indian') return cuisine.includes('cafe') || r.isPureVeg
-        if (activeCategory === 'north-indian') return cuisine.includes('indian') || cuisine.includes('tandoori')
-        if (activeCategory === 'cakes' || activeCategory === 'desserts') return desc.includes('shake') || desc.includes('dessert')
-        if (activeCategory === 'chinese') return cuisine.includes('street') || cuisine.includes('fusion')
-        if (activeCategory === 'pasta') return cuisine.includes('italian')
-        if (activeCategory === 'rolls') return cuisine.includes('rolls') || cuisine.includes('wraps')
-
-        return true
-      })
+        if (activeCategory === 'healthy') {
+          return cuisine.includes('healthy') || cuisine.includes('salad') || r.isPureVeg;
+        }
+        return (
+          cuisine.includes(activeCategory.replace('-', ' ')) ||
+          cuisine.includes(activeCategory) ||
+          desc.includes(activeCategory) ||
+          menuCats.includes(activeCategory)
+        );
+      });
     }
 
-    // 3. Fast Delivery (<= 30 mins)
     if (isFastDeliveryOnly) {
-      list = list.filter((r) => (r.deliveryMinutes || 30) <= 25)
+      list = list.filter((r) => (r.deliveryMinutes || 30) <= 28);
     }
 
-    // 4. Rating 4.0+
     if (isRating4Plus) {
-      list = list.filter((r) => r.rating >= 4.5)
+      list = list.filter((r) => r.rating >= 4.5);
     }
 
-    // 5. Pure Veg
     if (isPureVegOnly) {
-      list = list.filter((r) => r.isPureVeg)
+      list = list.filter((r) => r.isPureVeg);
     }
 
-    // 6. Offers Only
     if (hasOffersOnly) {
-      list = list.filter((r) => Boolean(r.offer))
+      list = list.filter((r) => Boolean(r.offer));
     }
 
-    // 7. Price Filter
     if (priceFilter === 'under200') {
-      list = list.filter((r) => r.startingPrice <= 150)
+      list = list.filter((r) => r.startingPrice <= 150);
     } else if (priceFilter === '200to350') {
-      list = list.filter((r) => r.startingPrice > 150 && r.startingPrice <= 250)
+      list = list.filter((r) => r.startingPrice > 150 && r.startingPrice <= 250);
     } else if (priceFilter === 'above350') {
-      list = list.filter((r) => r.startingPrice > 250)
+      list = list.filter((r) => r.startingPrice > 250);
     }
 
-    // 8. Sorting
     list.sort((a, b) => {
-      if (sortBy === 'rating') return b.rating - a.rating
-      if (sortBy === 'delivery') return (a.deliveryMinutes || 30) - (b.deliveryMinutes || 30)
-      if (sortBy === 'cost_asc') return a.startingPrice - b.startingPrice
-      if (sortBy === 'cost_desc') return b.startingPrice - a.startingPrice
-      return 0 // relevance
-    })
+      if (sortBy === 'rating') return b.rating - a.rating;
+      if (sortBy === 'delivery') return (a.deliveryMinutes || 30) - (b.deliveryMinutes || 30);
+      if (sortBy === 'cost_asc') return a.startingPrice - b.startingPrice;
+      if (sortBy === 'cost_desc') return b.startingPrice - a.startingPrice;
+      return 0;
+    });
 
-    return list
+    return list;
   }, [
     restaurants,
     search,
@@ -114,9 +115,8 @@ export default function RestaurantListing({
     hasOffersOnly,
     priceFilter,
     sortBy,
-  ])
+  ]);
 
-  // Count active filters
   const activeFiltersCount = [
     isFastDeliveryOnly,
     isRating4Plus,
@@ -124,242 +124,196 @@ export default function RestaurantListing({
     hasOffersOnly,
     priceFilter !== 'all',
     activeCategory !== null,
-    activeCity !== null,
     search.trim() !== '',
     sortBy !== 'relevance',
-  ].filter(Boolean).length
+  ].filter(Boolean).length;
 
   const handleClearAllFilters = () => {
-    setSearch('')
-    setSortBy('relevance')
-    setIsFastDeliveryOnly(false)
-    setIsRating4Plus(false)
-    setIsPureVegOnly(false)
-    setHasOffersOnly(false)
-    setPriceFilter('all')
-    onClearCategory()
-    onClearCity()
-  }
+    setSearch('');
+    setSortBy('relevance');
+    setIsFastDeliveryOnly(false);
+    setIsRating4Plus(false);
+    setIsPureVegOnly(false);
+    setHasOffersOnly(false);
+    setPriceFilter('all');
+    onClearCategory();
+    onClearCity();
+  };
 
   const sortLabels = {
-    relevance: 'Relevance (Default)',
+    relevance: 'Relevance',
     rating: 'Rating: High to Low',
-    delivery: 'Delivery Time: Low to High',
+    delivery: 'Delivery Time: Fastest',
     cost_asc: 'Cost: Low to High',
     cost_desc: 'Cost: High to Low',
-  }
+  };
 
   return (
-    <section id="restaurants" className="restaurant-listing-section">
-      <div className="section-header-row">
+    <section id="restaurants" className="bb-section">
+      <div className="bb-section__header">
         <div>
-          <h2 className="swiggy-section-title">
+          <h2 className="bb-section__title">
             {activeCity
-              ? `Restaurants with online food delivery in ${activeCity}`
-              : 'Restaurants with online food delivery near you'}
+              ? `Nearby Restaurants in ${activeCity}`
+              : 'Nearby Restaurants'}
           </h2>
-          <p className="swiggy-section-sub">
-            {filteredAndSortedRestaurants.length} restaurants open now {activeCity ? `in ${activeCity}` : 'with fresh menus'}
+          <p className="bb-section__sub">
+            {filteredAndSortedRestaurants.length} verified places open now {activeCity ? `serving ${activeCity}` : ''}
           </p>
         </div>
+
+        <Link to="/search" className="bb-btn bb-btn-secondary bb-btn-sm">
+          <Compass size={15} />
+          <span>Advanced Search</span>
+        </Link>
       </div>
 
-      {/* TOOLBAR: Sorting, Filters & Search */}
-      <div className="swiggy-toolbar">
-        <div className="swiggy-toolbar__filters">
-          {activeCity && (
+      {/* FILTER & SORT TOOLBAR */}
+      <div className="bb-toolbar">
+        <div className="bb-toolbar__pills">
+          <div className="bb-sort-wrap">
             <button
               type="button"
-              className="filter-pill-btn active"
-              onClick={onClearCity}
-              title="Click to clear city filter"
-              style={{ backgroundColor: '#ff5200', color: '#fff', borderColor: '#ff5200' }}
+              className={`bb-filter-pill ${sortBy !== 'relevance' ? 'active' : ''}`}
+              onClick={() => setIsSortDropdownOpen((prev) => !prev)}
             >
-              📍 {activeCity} ✕
-            </button>
-          )}
-          {/* SORT BY DROPDOWN */}
-          <div className="toolbar-dropdown-wrap">
-            <button
-              type="button"
-              className={`filter-pill-btn ${sortBy !== 'relevance' ? 'active' : ''}`}
-              onClick={() => setIsSortDropdownOpen(!isSortDropdownOpen)}
-            >
-              <span>Sort By: <strong>{sortLabels[sortBy].split(':')[0]}</strong></span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
+              <SlidersHorizontal size={14} />
+              <span>Sort: {sortLabels[sortBy]}</span>
+              <ChevronDown size={14} />
             </button>
 
             {isSortDropdownOpen && (
-              <div className="sort-dropdown-menu">
+              <div className="bb-sort-menu">
                 {Object.entries(sortLabels).map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
-                    className={`sort-option-btn ${sortBy === key ? 'selected' : ''}`}
+                    className={`bb-sort-menu__item ${sortBy === key ? 'selected' : ''}`}
                     onClick={() => {
-                      setSortBy(key)
-                      setIsSortDropdownOpen(false)
+                      setSortBy(key);
+                      setIsSortDropdownOpen(false);
                     }}
                   >
-                    {label}
-                    {sortBy === key && <span>✓</span>}
+                    <span>{label}</span>
+                    {sortBy === key && <Check size={14} color="#FF7900" />}
                   </button>
                 ))}
               </div>
             )}
           </div>
 
-          {/* FAST DELIVERY */}
           <button
             type="button"
-            className={`filter-pill-btn ${isFastDeliveryOnly ? 'active' : ''}`}
-            onClick={() => setIsFastDeliveryOnly(!isFastDeliveryOnly)}
+            className={`bb-filter-pill ${isFastDeliveryOnly ? 'active' : ''}`}
+            onClick={() => setIsFastDeliveryOnly((p) => !p)}
           >
-            ⚡ Fast Delivery (≤ 25 mins)
+            <Zap size={14} />
+            <span>Fast Delivery</span>
           </button>
 
-          {/* RATING 4.0+ */}
           <button
             type="button"
-            className={`filter-pill-btn ${isRating4Plus ? 'active' : ''}`}
-            onClick={() => setIsRating4Plus(!isRating4Plus)}
+            className={`bb-filter-pill ${isRating4Plus ? 'active' : ''}`}
+            onClick={() => setIsRating4Plus((p) => !p)}
           >
-            ⭐ Ratings 4.5+
+            <Star size={14} />
+            <span>Ratings 4.5+</span>
           </button>
 
-          {/* PURE VEG */}
           <button
             type="button"
-            className={`filter-pill-btn veg-pill ${isPureVegOnly ? 'active' : ''}`}
-            onClick={() => setIsPureVegOnly(!isPureVegOnly)}
+            className={`bb-filter-pill ${isPureVegOnly ? 'active veg' : ''}`}
+            onClick={() => setIsPureVegOnly((p) => !p)}
           >
-            <span className="pure-veg-dot">●</span> Pure Veg
+            <Leaf size={14} />
+            <span>Pure Veg</span>
           </button>
 
-          {/* OFFERS */}
           <button
             type="button"
-            className={`filter-pill-btn ${hasOffersOnly ? 'active' : ''}`}
-            onClick={() => setHasOffersOnly(!hasOffersOnly)}
+            className={`bb-filter-pill ${hasOffersOnly ? 'active' : ''}`}
+            onClick={() => setHasOffersOnly((p) => !p)}
           >
-            🏷️ Offers
+            <Tag size={14} />
+            <span>Offers</span>
           </button>
 
-          {/* PRICE TIERS */}
           <button
             type="button"
-            className={`filter-pill-btn ${priceFilter === 'under200' ? 'active' : ''}`}
+            className={`bb-filter-pill ${priceFilter === 'under200' ? 'active' : ''}`}
             onClick={() => setPriceFilter(priceFilter === 'under200' ? 'all' : 'under200')}
           >
-            Under ₹150
+            <span>Under ₹150</span>
           </button>
 
           <button
             type="button"
-            className={`filter-pill-btn ${priceFilter === '200to350' ? 'active' : ''}`}
+            className={`bb-filter-pill ${priceFilter === '200to350' ? 'active' : ''}`}
             onClick={() => setPriceFilter(priceFilter === '200to350' ? 'all' : '200to350')}
           >
-            ₹150 - ₹250
+            <span>₹150 – ₹250</span>
           </button>
 
-          {/* CLEAR ALL */}
           {activeFiltersCount > 0 && (
             <button
               type="button"
-              className="clear-all-pill-btn"
+              className="bb-filter-pill clear"
               onClick={handleClearAllFilters}
             >
-              Reset Filters ({activeFiltersCount}) ✕
+              <X size={14} />
+              <span>Reset ({activeFiltersCount})</span>
             </button>
           )}
         </div>
 
-        {/* INLINE SEARCH BAR */}
-        <div className="toolbar-search-wrap">
-          <svg className="toolbar-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
+        <div className="bb-toolbar__search">
+          <Search size={16} color="#6B7280" />
           <input
             type="text"
-            placeholder="Search restaurants, cuisines or dishes..."
+            placeholder="Filter by name, cuisine or dish..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           {search && (
-            <button type="button" className="toolbar-search-clear" onClick={() => setSearch('')}>✕</button>
+            <button type="button" onClick={() => setSearch('')} aria-label="Clear filter">
+              <X size={14} />
+            </button>
           )}
         </div>
       </div>
 
-      {/* ACTIVE CATEGORY BANNER */}
       {activeCategory && (
-        <div className="active-filter-alert">
-          <span>Filtering by category: <strong>{activeCategory.toUpperCase()}</strong></span>
-          <button type="button" onClick={onClearCategory}>Clear Category ✕</button>
+        <div className="bb-active-chip-banner">
+          <span>
+            Active Cuisine Filter: <strong>{activeCategory.toUpperCase()}</strong>
+          </span>
+          <button type="button" onClick={onClearCategory}>
+            Clear Filter <X size={14} />
+          </button>
         </div>
       )}
 
       {/* RESTAURANT GRID */}
       {filteredAndSortedRestaurants.length > 0 ? (
-        <div className="swiggy-restaurant-grid">
+        <div className="bb-rest-grid">
           {filteredAndSortedRestaurants.map((restaurant) => (
-            <Link
-              key={restaurant.id}
-              to={`/restaurant/${restaurant.id}`}
-              className="swiggy-grid-card"
-            >
-              <div className="swiggy-grid-card__image-wrap">
-                <img
-                  src={restaurant.image}
-                  alt={restaurant.name}
-                  loading="lazy"
-                  onError={(e) => {
-                    e.currentTarget.onerror = null
-                    e.currentTarget.src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80'
-                  }}
-                />
-                <div className="swiggy-grid-card__overlay">
-                  <span className="swiggy-grid-card__offer">{restaurant.offer || 'FLAT 20% OFF'}</span>
-                </div>
-              </div>
-
-              <div className="swiggy-grid-card__content">
-                <h3 className="swiggy-grid-card__name" title={restaurant.name}>{restaurant.name}</h3>
-
-                <div className="swiggy-grid-card__rating-row">
-                  <span className="green-rating-badge">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                    </svg>
-                    {restaurant.rating.toFixed(1)}
-                  </span>
-                  <span className="swiggy-grid-card__dot">•</span>
-                  <span className="swiggy-grid-card__time">{restaurant.deliveryTime}</span>
-                </div>
-
-                <p className="swiggy-grid-card__cuisine" title={restaurant.cuisine}>{restaurant.cuisine}</p>
-
-                <div className="swiggy-grid-card__footer">
-                  <span className="swiggy-grid-card__location">{restaurant.location}</span>
-                  <span className="swiggy-grid-card__price">From ₹{restaurant.startingPrice}</span>
-                </div>
-              </div>
-            </Link>
+            <RestaurantCard key={restaurant.id} restaurant={restaurant} />
           ))}
         </div>
       ) : (
-        <div className="empty-restaurants-view">
-          <div className="empty-icon">🍽️</div>
-          <h3>No restaurants found</h3>
-          <p>We couldn't find any restaurants matching your current filters or search term.</p>
-          <button type="button" className="empty-reset-btn" onClick={handleClearAllFilters}>
-            Clear All Filters
+        <div className="bb-empty-state">
+          <div className="bb-empty-state__icon">
+            <UtensilsCrossed size={28} />
+          </div>
+          <h3>No matching restaurants in {activeCity || 'this area'}</h3>
+          <p>
+            Try adjusting your filters or clearing your search query to explore more dishes.
+          </p>
+          <button type="button" className="bb-btn bb-btn-primary" onClick={handleClearAllFilters}>
+            Reset All Filters
           </button>
         </div>
       )}
     </section>
-  )
+  );
 }

@@ -25,6 +25,7 @@
     "gsap": "^3.15.1",
     "jsonwebtoken": "^9.0.2",
     "leaflet": "^1.9.4",
+    "lucide-react": "^1.84.0",
     "mongoose": "^8.4.1",
     "nodemailer": "^6.9.13",
     "razorpay": "^2.9.8",
@@ -32,6 +33,7 @@
     "react-dom": "^19.3.1",
     "react-leaflet": "^5.0.0",
     "react-router-dom": "^7.18.5",
+    "recharts": "^3.11.3",
     "three": "^0.187.0"
   },
   "devDependencies": {

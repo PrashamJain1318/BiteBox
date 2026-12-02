@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { apiFetch } from '../api/apiConfig'
 import '../style.css'
 
-export default function AdminCoupons() {
+export default function AdminCoupons({ embedded = false }) {
   const { user } = useAuth()
   const [coupons, setCoupons] = useState([])
   const [loading, setLoading] = useState(true)
@@ -28,7 +28,7 @@ export default function AdminCoupons() {
     isActive: true,
   })
 
-  // Fetch all coupons
+  // Fetch all coupons (with graceful fallback to public available offers for non-admin previews)
   const fetchCoupons = async () => {
     try {
       setLoading(true)
@@ -37,7 +37,13 @@ export default function AdminCoupons() {
       if (data.success && data.coupons) {
         setCoupons(data.coupons)
       } else {
-        setErrorMsg(data.message || 'Failed to fetch coupons.')
+        const pubRes = await apiFetch('/coupons/available')
+        const pubData = await pubRes.json()
+        if (pubData.success && pubData.coupons) {
+          setCoupons(pubData.coupons)
+        } else {
+          setErrorMsg(data.message || 'Failed to fetch coupons.')
+        }
       }
     } catch {
       setErrorMsg('Network error while fetching coupons.')
@@ -168,8 +174,8 @@ export default function AdminCoupons() {
     }
   }
 
-  // Access check
-  if (user && user.role !== 'admin') {
+  // Access check (allow embedded preview in AdminDashboard with read-only notice if non-admin)
+  if (!embedded && user && user.role !== 'admin') {
     return (
       <div className="admin-container">
         <div className="admin-denied-card">
@@ -184,7 +190,7 @@ export default function AdminCoupons() {
   }
 
   return (
-    <div className="admin-container">
+    <div className={embedded ? 'admin-embedded-wrap' : 'admin-container'}>
       <div className="admin-header-row">
         <div>
           <span className="admin-badge">ADMINISTRATION CONSOLE</span>

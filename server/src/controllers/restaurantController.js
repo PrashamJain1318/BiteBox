@@ -204,3 +204,215 @@ export const seedRestaurants = async (req, res) => {
     });
   }
 };
+
+/**
+ * Helper: find restaurant in memory for partner menu/availability edits
+ */
+const findInMemoryRestaurant = (id) =>
+  ALL_CITIES_RESTAURANTS.find((r) => r.restaurantId === id || r.id === id);
+
+/**
+ * @desc    Toggle restaurant open/available status
+ * @route   PATCH /api/v1/restaurants/:id/availability
+ */
+export const toggleRestaurantAvailability = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { isAvailable } = req.body;
+    const memRest = findInMemoryRestaurant(id);
+
+    let dbRest = null;
+    if (isDbConnected()) {
+      dbRest = await Restaurant.findOne({
+        $or: [{ restaurantId: id }, { _id: mongoose.isValidObjectId(id) ? id : null }],
+      });
+    }
+
+    if (!memRest && !dbRest) {
+      return res.status(404).json({ success: false, message: 'Restaurant not found.' });
+    }
+
+    const nextState =
+      typeof isAvailable === 'boolean'
+        ? isAvailable
+        : !(dbRest ? dbRest.isAvailable : memRest.isAvailable !== false);
+
+    if (memRest) memRest.isAvailable = nextState;
+    if (dbRest) {
+      dbRest.isAvailable = nextState;
+      await dbRest.save();
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Restaurant is now ${nextState ? 'Online / Accepting Orders' : 'Offline / Paused'}.`,
+      isAvailable: nextState,
+      restaurant: dbRest || memRest,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to update availability.', error: err.message });
+  }
+};
+
+/**
+ * @desc    Add menu item to restaurant
+ * @route   POST /api/v1/restaurants/:id/menu
+ */
+export const addRestaurantMenuItem = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, price, category, desc, img, isVeg } = req.body;
+    if (!name || !name.trim() || Number(price) <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Dish name and a valid positive price are required.',
+      });
+    }
+
+    const memRest = findInMemoryRestaurant(id);
+    let dbRest = null;
+    if (isDbConnected()) {
+      dbRest = await Restaurant.findOne({
+        $or: [{ restaurantId: id }, { _id: mongoose.isValidObjectId(id) ? id : null }],
+      });
+    }
+
+    if (!memRest && !dbRest) {
+      return res.status(404).json({ success: false, message: 'Restaurant not found.' });
+    }
+
+    const newItem = {
+      id: Date.now(),
+      name: name.trim(),
+      price: Number(price),
+      category: (category || 'burger').toLowerCase(),
+      desc: (desc || 'Freshly prepared chef special.').trim(),
+      img:
+        (img || '').trim() ||
+        'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80',
+      isVeg: isVeg !== undefined ? Boolean(isVeg) : true,
+      type: isVeg === false ? 'non-veg' : 'veg',
+      isAvailable: true,
+      restaurantId: id,
+      restaurantName: (dbRest || memRest).name,
+    };
+
+    if (memRest) {
+      memRest.menu = [newItem, ...(memRest.menu || [])];
+    }
+    if (dbRest) {
+      dbRest.menu.unshift(newItem);
+      await dbRest.save();
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: `'${newItem.name}' added to menu.`,
+      item: newItem,
+      menu: (dbRest || memRest).menu,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to add menu item.', error: err.message });
+  }
+};
+
+/**
+ * @desc    Update existing menu item
+ * @route   PUT /api/v1/restaurants/:id/menu/:itemId
+ */
+export const updateRestaurantMenuItem = async (req, res) => {
+  try {
+    const { id, itemId } = req.params;
+    const { name, price, category, desc, img, isVeg, isAvailable } = req.body;
+    const memRest = findInMemoryRestaurant(id);
+    let dbRest = null;
+    if (isDbConnected()) {
+      dbRest = await Restaurant.findOne({
+        $or: [{ restaurantId: id }, { _id: mongoose.isValidObjectId(id) ? id : null }],
+      });
+    }
+
+    if (!memRest && !dbRest) {
+      return res.status(404).json({ success: false, message: 'Restaurant not found.' });
+    }
+
+    const applyUpdate = (item) => {
+      if (name !== undefined) item.name = String(name).trim();
+      if (price !== undefined) item.price = Number(price);
+      if (category !== undefined) item.category = String(category).toLowerCase();
+      if (desc !== undefined) item.desc = String(desc).trim();
+      if (img !== undefined && String(img).trim()) item.img = String(img).trim();
+      if (isVeg !== undefined) {
+        item.isVeg = Boolean(isVeg);
+        item.type = item.isVeg ? 'veg' : 'non-veg';
+      }
+      if (isAvailable !== undefined) item.isAvailable = Boolean(isAvailable);
+    };
+
+    let found = false;
+    if (memRest && Array.isArray(memRest.menu)) {
+      const target = memRest.menu.find((m) => String(m.id) === String(itemId));
+      if (target) {
+        applyUpdate(target);
+        found = true;
+      }
+    }
+    if (dbRest && Array.isArray(dbRest.menu)) {
+      const target = dbRest.menu.find((m) => String(m.id) === String(itemId) || String(m._id) === String(itemId));
+      if (target) {
+        applyUpdate(target);
+        await dbRest.save();
+        found = true;
+      }
+    }
+
+    if (!found) {
+      return res.status(404).json({ success: false, message: 'Menu item not found.' });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Menu item updated successfully.',
+      menu: (dbRest || memRest).menu,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to update menu item.', error: err.message });
+  }
+};
+
+/**
+ * @desc    Delete menu item
+ * @route   DELETE /api/v1/restaurants/:id/menu/:itemId
+ */
+export const deleteRestaurantMenuItem = async (req, res) => {
+  try {
+    const { id, itemId } = req.params;
+    const memRest = findInMemoryRestaurant(id);
+    let dbRest = null;
+    if (isDbConnected()) {
+      dbRest = await Restaurant.findOne({
+        $or: [{ restaurantId: id }, { _id: mongoose.isValidObjectId(id) ? id : null }],
+      });
+    }
+
+    if (!memRest && !dbRest) {
+      return res.status(404).json({ success: false, message: 'Restaurant not found.' });
+    }
+
+    if (memRest && Array.isArray(memRest.menu)) {
+      memRest.menu = memRest.menu.filter((m) => String(m.id) !== String(itemId));
+    }
+    if (dbRest && Array.isArray(dbRest.menu)) {
+      dbRest.menu = dbRest.menu.filter((m) => String(m.id) !== String(itemId) && String(m._id) !== String(itemId));
+      await dbRest.save();
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Menu item removed successfully.',
+      menu: (dbRest || memRest).menu,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to delete menu item.', error: err.message });
+  }
+};

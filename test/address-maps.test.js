@@ -393,7 +393,7 @@ test('BiteBox Google Maps & Address Management Test Suite', async (t) => {
         items: [{ productId: 'p1', name: 'Roll', price: 100, quantity: 1, restaurantCity: 'Mumbai', restaurantCitySlug: 'mumbai' }],
         deliveryAddress: {
           fullName: 'Prasham',
-          phone: '9876543210',
+          phone: '9755183765',
           addressLine: 'Flat 101, Sunshine Heights',
           area: '',
           city: 'Mumbai',
@@ -415,11 +415,11 @@ test('BiteBox Google Maps & Address Management Test Suite', async (t) => {
         items: [{ productId: 'p1', name: 'Roll', price: 100, quantity: 1, restaurantCity: 'Mumbai', restaurantCitySlug: 'mumbai' }],
         deliveryAddress: {
           fullName: 'Prasham',
-          phone: '9876543210',
+          phone: '8109742224',
           addressLine: 'Flat 101, Sunshine Heights',
           area: 'Bandra West',
           city: 'Mumbai',
-          pincode: '400', // Invalid
+          pincode: '400',
         },
         paymentMethod: 'cod',
       },
@@ -449,7 +449,7 @@ test('BiteBox Google Maps & Address Management Test Suite', async (t) => {
         deliveryAddress: {
           fullName: 'Prasham Jain',
           recipientName: 'Prasham Jain',
-          phone: '9876543210',
+          phone: '8109742224',
           houseNumber: 'Flat 402',
           apartment: 'Sunshine Heights',
           landmark: 'Linking Road',
@@ -497,8 +497,8 @@ test('BiteBox Google Maps & Address Management Test Suite', async (t) => {
         restaurantCitySlug: 'bengaluru',
         deliveryAddress: {
           fullName: 'Prasham Jain',
-          phone: '9876543210',
-          addressLine: 'A-402, Linking Road',
+          phone: '8109742224',
+          addressLine: 'Flat 402, Sunshine Heights, Linking Road',
           area: 'Bandra West',
           city: 'Mumbai', // Cross-city!
           pincode: '400050',

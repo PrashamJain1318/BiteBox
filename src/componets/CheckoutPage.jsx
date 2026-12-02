@@ -468,7 +468,10 @@ export default function CheckoutPage() {
                 : undefined,
           },
           couponCode: appliedCoupon?.code,
-          paymentMethod,
+          paymentMethod:
+            paymentMethod === 'credit_card' || paymentMethod === 'debit_card'
+              ? 'card'
+              : paymentMethod,
         }),
       })
 
@@ -853,21 +856,41 @@ export default function CheckoutPage() {
               </label>
 
               {/* Option 3: Credit Card */}
-              <label className={`payment-method-row ${paymentMethod === 'card' ? 'active' : ''}`}>
+              <label className={`payment-method-row ${paymentMethod === 'credit_card' || paymentMethod === 'card' ? 'active' : ''}`}>
                 <input
                   type="radio"
                   name="paymentMethod"
-                  value="card"
-                  checked={paymentMethod === 'card'}
-                  onChange={() => setPaymentMethod('card')}
+                  value="credit_card"
+                  checked={paymentMethod === 'credit_card' || paymentMethod === 'card'}
+                  onChange={() => setPaymentMethod('credit_card')}
                 />
                 <div className="payment-method-icon">💳</div>
                 <div className="payment-method-info">
                   <div className="payment-method-title">
-                    <strong>Credit / Debit Card</strong>
+                    <strong>Credit Card</strong>
                   </div>
                   <p className="payment-method-desc">
-                    Visa, MasterCard, RuPay, Maestro. Secured via 256-bit Razorpay encryption.
+                    Visa, MasterCard, Amex &amp; Diners Club via 256-bit Razorpay encryption
+                  </p>
+                </div>
+              </label>
+
+              {/* Option 4: Debit Card */}
+              <label className={`payment-method-row ${paymentMethod === 'debit_card' ? 'active' : ''}`}>
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="debit_card"
+                  checked={paymentMethod === 'debit_card'}
+                  onChange={() => setPaymentMethod('debit_card')}
+                />
+                <div className="payment-method-icon">💳</div>
+                <div className="payment-method-info">
+                  <div className="payment-method-title">
+                    <strong>Debit Card</strong>
+                  </div>
+                  <p className="payment-method-desc">
+                    RuPay, Visa, MasterCard &amp; Maestro ATM/Debit Cards with OTP verification
                   </p>
                 </div>
               </label>
@@ -1080,8 +1103,10 @@ export default function CheckoutPage() {
                       ? 'UPI QR Code'
                       : paymentMethod === 'upi_app'
                       ? 'UPI'
-                      : paymentMethod === 'card'
-                      ? 'Card'
+                      : paymentMethod === 'credit_card' || paymentMethod === 'card'
+                      ? 'Credit Card'
+                      : paymentMethod === 'debit_card'
+                      ? 'Debit Card'
                       : 'Net Banking'
                   }`}
             </button>

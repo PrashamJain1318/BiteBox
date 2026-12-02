@@ -6,6 +6,7 @@ import {
   getOrderTracking,
   demoAdvanceOrder,
   cancelOrder,
+  updateOrderStatus,
 } from '../controllers/orderController.js';
 import { protect, optionalAuth } from '../middleware/authMiddleware.js';
 
@@ -31,5 +32,8 @@ router.get('/:id', optionalAuth, getOrderById);
 
 // Cancel order
 router.post('/:id/cancel', protect, cancelOrder);
+
+// Update order status (Partner / Admin dashboard)
+router.patch('/:id/status', optionalAuth, updateOrderStatus);
 
 export default router;

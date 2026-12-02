@@ -1,369 +1,501 @@
-import { useMemo, useState, useContext } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { getRestaurantById } from '../data/multiCityRestaurants'
-import { restaurants as fallbackRestaurants } from '../data/restaurants'
-import { CartContext } from '../context/cartContext'
-import { useCity } from '../context/CityContext'
+import { useMemo, useState, useContext, useEffect } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  Star,
+  Clock,
+  MapPin,
+  Search,
+  X,
+  Tag,
+  ShoppingBag,
+  ArrowRight,
+  CheckCircle2,
+  Utensils,
+  Leaf,
+  Flame,
+  Heart,
+} from 'lucide-react';
+import { getRestaurantById } from '../data/multiCityRestaurants';
+import { restaurants as fallbackRestaurants } from '../data/restaurants';
+import { CartContext } from '../context/cartContext';
+import { useCity } from '../context/CityContext';
+import { useFavorites } from '../context/FavoritesContext';
+import { apiFetch } from '../api/apiConfig';
+import Sidebar from '../components/layout/Sidebar';
+import FoodCard from '../components/common/FoodCard';
+import Footer from '../components/layout/Footer';
 
-const menuCategories = [
-  { label: 'All Items', value: 'all' },
-  { label: 'Burgers', value: 'burger' },
-  { label: 'Pizzas', value: 'pizza' },
-  { label: 'Sandwiches', value: 'sandwich' },
-  { label: 'Beverages', value: 'beverages' },
-]
+const FALLBACK_COVER =
+  'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=80';
 
 export default function RestaurantDetails() {
-  const { restaurantId } = useParams()
-  const { cart, setCart } = useContext(CartContext)
-  const { selectedCity, changeCityWithCartCheck } = useCity()
+  const { restaurantId } = useParams();
+  const { cart, setCart } = useContext(CartContext);
+  const { selectedCity, changeCityWithCartCheck } = useCity();
+  const { isFavorite, toggleFavorite } = useFavorites();
 
-  const restaurant = useMemo(() => {
-    return getRestaurantById(restaurantId) || fallbackRestaurants.find((item) => item.id === restaurantId)
-  }, [restaurantId])
-  const [selectedCategory, setSelectedCategory] = useState('all')
-  const [dietFilter, setDietFilter] = useState('all') // 'all' | 'veg' | 'non-veg'
-  const [searchQuery, setSearchQuery] = useState('')
+  const staticRestaurant = useMemo(() => {
+    return (
+      getRestaurantById(restaurantId) ||
+      fallbackRestaurants.find((item) => item.id === restaurantId)
+    );
+  }, [restaurantId]);
+
+  const [liveRestaurant, setLiveRestaurant] = useState(null);
+  const [cityOffers, setCityOffers] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [dietFilter, setDietFilter] = useState('all'); // 'all' | 'veg' | 'non-veg'
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Fetch live restaurant state (reflects Partner Dashboard menu & availability changes)
+  useEffect(() => {
+    let mounted = true;
+    apiFetch(`/restaurants/${encodeURIComponent(restaurantId)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (mounted && data.success && data.restaurant) {
+          setLiveRestaurant(data.restaurant);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
+  }, [restaurantId]);
+
+  const restaurant = liveRestaurant || staticRestaurant;
+
+  // Fetch configured offers for restaurant's city
+  useEffect(() => {
+    const slug = restaurant?.citySlug || selectedCity?.slug || 'bengaluru';
+    apiFetch(`/coupons/available?city=${encodeURIComponent(slug)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && Array.isArray(data.coupons)) {
+          setCityOffers(data.coupons);
+        }
+      })
+      .catch(() => {});
+  }, [restaurant?.citySlug, selectedCity?.slug]);
+
+  const menuList = useMemo(() => restaurant?.menu || [], [restaurant]);
+
+  // Build dynamic category sidebar items from restaurant's actual menu
+  const categoryItems = useMemo(() => {
+    const counts = {};
+    menuList.forEach((item) => {
+      const cat = (item.category || 'specials').toLowerCase();
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+    const dynamicCats = Object.entries(counts).map(([cat, count]) => ({
+      id: cat,
+      label: cat.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()),
+      badge: count,
+      icon: Utensils,
+    }));
+    return [
+      { id: 'all', label: 'All Menu Items', badge: menuList.length, icon: Utensils },
+      ...dynamicCats,
+    ];
+  }, [menuList]);
+
+  const recommendedDishes = useMemo(() => {
+    return menuList.slice(0, 4);
+  }, [menuList]);
 
   const filteredMenu = useMemo(() => {
-    if (!restaurant) return []
-    return restaurant.menu.filter((item) => {
-      const matchesCategory = selectedCategory === 'all' || item.category === selectedCategory
+    const q = searchQuery.trim().toLowerCase();
+    return menuList.filter((item) => {
+      const matchesCat =
+        selectedCategory === 'all' || (item.category || '').toLowerCase() === selectedCategory;
       const matchesDiet =
-        dietFilter === 'all' || (dietFilter === 'veg' ? item.isVeg : !item.isVeg)
-      const q = searchQuery.trim().toLowerCase()
+        dietFilter === 'all' || (dietFilter === 'veg' ? item.isVeg : !item.isVeg);
       const matchesSearch =
         !q ||
         item.name.toLowerCase().includes(q) ||
-        item.desc.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
-
-      return matchesCategory && matchesDiet && matchesSearch
-    })
-  }, [restaurant, selectedCategory, dietFilter, searchQuery])
+        (item.desc && item.desc.toLowerCase().includes(q)) ||
+        (item.category && item.category.toLowerCase().includes(q));
+      return matchesCat && matchesDiet && matchesSearch;
+    });
+  }, [menuList, selectedCategory, dietFilter, searchQuery]);
 
   if (!restaurant) {
     return (
-      <main className="swiggy-menu-container">
-        <div className="restaurant-not-found">
-          <h2>Restaurant not found</h2>
-          <p>We couldn't locate this restaurant in our directory.</p>
-          <Link to="/" className="swiggy-orange-btn">Back to Restaurants</Link>
+      <main className="bb-page-shell">
+        <div className="bb-container">
+          <div className="bb-empty-state" style={{ marginTop: '40px' }}>
+            <h2>Restaurant not found</h2>
+            <p>We couldn&apos;t locate this restaurant in our directory.</p>
+            <Link to="/" className="bb-btn bb-btn-primary">
+              Back to Restaurants
+            </Link>
+          </div>
         </div>
       </main>
-    )
+    );
   }
 
-  // Cart helper functions
-  const getItemQty = (itemId) => {
-    const item = cart.find((i) => i.id === itemId)
-    return item ? (item.qty || 1) : 0
-  }
+  const restId = restaurant.id || restaurant.restaurantId;
+  const favorited = isFavorite(restId);
+  const isOpen = restaurant.isAvailable !== false;
 
   const handleAddToCart = async (product) => {
     const itemWithRestaurant = {
       ...product,
-      restaurantId: restaurant.restaurantId || restaurant.id,
+      restaurantId: restId,
       restaurantName: restaurant.name,
       restaurantCity: restaurant.city,
-      restaurantCitySlug: restaurant.citySlug || (restaurant.city ? restaurant.city.toLowerCase() : 'bengaluru'),
+      restaurantCitySlug:
+        restaurant.citySlug || (restaurant.city ? restaurant.city.toLowerCase() : 'bengaluru'),
       restaurantCoords: restaurant.coordinates,
-    }
+    };
 
-    // Check if cart already contains items from a different city
     if (cart.length > 0) {
-      const existingItem = cart[0]
-      const cartCity = existingItem.restaurantCitySlug || (existingItem.restaurantCity ? existingItem.restaurantCity.toLowerCase() : null)
-      const thisCity = restaurant.citySlug || (restaurant.city ? restaurant.city.toLowerCase() : null)
+      const existingItem = cart[0];
+      const cartCity =
+        existingItem.restaurantCitySlug ||
+        (existingItem.restaurantCity ? existingItem.restaurantCity.toLowerCase() : null);
+      const thisCity =
+        restaurant.citySlug || (restaurant.city ? restaurant.city.toLowerCase() : null);
 
       if (cartCity && thisCity && cartCity !== thisCity) {
-        const proceed = await changeCityWithCartCheck(restaurant.citySlug || restaurant.city, cart, () => {
-          setCart([])
-          localStorage.removeItem('bitebox_cart')
-        })
+        const proceed = await changeCityWithCartCheck(
+          restaurant.citySlug || restaurant.city,
+          cart,
+          () => {
+            setCart([]);
+            localStorage.removeItem('bitebox_cart');
+          }
+        );
         if (!proceed || !proceed.success || proceed.cancelled) {
-          return
+          return;
         }
       }
     }
 
-    const existing = cart.find((i) => i.id === product.id)
+    const existing = cart.find((i) => i.id === product.id);
     if (existing) {
-      setCart(cart.map((i) => (i.id === product.id ? { ...i, qty: (i.qty || 1) + 1 } : i)))
+      setCart(cart.map((i) => (i.id === product.id ? { ...i, qty: (i.qty || 1) + 1 } : i)));
     } else {
-      setCart([...cart, { ...itemWithRestaurant, qty: 1 }])
+      setCart([...cart, { ...itemWithRestaurant, qty: 1 }]);
     }
-  }
+  };
 
   const handleDecreaseQty = (itemId) => {
-    const existing = cart.find((i) => i.id === itemId)
-    if (!existing) return
+    const existing = cart.find((i) => i.id === itemId);
+    if (!existing) return;
     if ((existing.qty || 1) <= 1) {
-      setCart(cart.filter((i) => i.id !== itemId))
+      setCart(cart.filter((i) => i.id !== itemId));
     } else {
-      setCart(cart.map((i) => (i.id === itemId ? { ...i, qty: i.qty - 1 } : i)))
+      setCart(cart.map((i) => (i.id === itemId ? { ...i, qty: i.qty - 1 } : i)));
     }
-  }
+  };
+
+  const cartItemCount = cart.reduce((acc, i) => acc + (i.qty || 1), 0);
+  const cartSubtotal = cart.reduce((acc, i) => acc + Number(i.price || 0) * (i.qty || 1), 0);
 
   const isCityMismatch =
     restaurant.citySlug &&
     selectedCity?.slug &&
-    restaurant.citySlug.toLowerCase() !== selectedCity.slug.toLowerCase()
+    restaurant.citySlug.toLowerCase() !== selectedCity.slug.toLowerCase();
 
   return (
-    <main className="swiggy-menu-container">
-      {/* City Mismatch Warning Banner */}
-      {isCityMismatch && (
-        <div
-          className="city-mismatch-banner"
-          style={{
-            backgroundColor: '#FFF9E6',
-            border: '1px solid #FFE082',
-            borderRadius: '10px',
-            padding: '12px 16px',
-            marginBottom: '16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: '13px',
-            color: '#7A5200',
-            flexWrap: 'wrap',
-            gap: '10px',
-          }}
-        >
-          <span>
-            📍 This restaurant is located in <strong>{restaurant.city}</strong> (your selected city in navbar is <strong>{selectedCity.name}</strong>).
-          </span>
-          <button
-            type="button"
-            onClick={() =>
-              changeCityWithCartCheck(restaurant.citySlug || restaurant.city, cart, () => {
-                setCart([])
-                localStorage.removeItem('bitebox_cart')
-              })
-            }
-            style={{
-              background: '#FF5200',
-              color: '#fff',
-              border: 'none',
-              padding: '6px 14px',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Switch City to {restaurant.city}
-          </button>
-        </div>
-      )}
-
-      {/* Breadcrumbs */}
-      <nav className="menu-breadcrumbs" aria-label="Breadcrumb">
-        <Link to="/">Home</Link>
-        <span className="crumb-sep">/</span>
-        <span>{restaurant.city || 'Bengaluru'}</span>
-        <span className="crumb-sep">/</span>
-        <span>{restaurant.location}</span>
-        <span className="crumb-sep">/</span>
-        <span className="crumb-current">{restaurant.name}</span>
-      </nav>
-
-      {/* Restaurant Header Card (Swiggy Style) */}
-      <section className="swiggy-rest-card">
-        <div className="swiggy-rest-card__header">
-          <div>
-            <h1 className="swiggy-rest-title">{restaurant.name}</h1>
-            <p className="swiggy-rest-cuisine">{restaurant.cuisine}</p>
-            <p className="swiggy-rest-location">
-              Outlet: <strong>{restaurant.location}</strong> • {restaurant.distance || '2.0 km'}
-            </p>
-            <p className="swiggy-rest-timing">
-              🚴 {restaurant.deliveryTime} (Delivery to your location)
-            </p>
-          </div>
-
-          <div className="swiggy-rest-rating-box">
-            <span className="rating-num">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-              </svg>
-              {restaurant.rating.toFixed(1)}
+    <main className="bb-page-shell">
+      <div className="bb-container">
+        {/* City Mismatch Alert */}
+        {isCityMismatch && (
+          <div className="bb-inline-alert warning" style={{ marginBottom: '16px' }}>
+            <span>
+              This restaurant serves <strong>{restaurant.city}</strong> (your navbar city is{' '}
+              <strong>{selectedCity.name}</strong>).
             </span>
-            <span className="rating-total">{restaurant.totalRatings || '1K+ ratings'}</span>
-            <span className="rating-cost">{restaurant.costForTwo || '₹400 for two'}</span>
-          </div>
-        </div>
-
-        {/* Deals carousel in restaurant page */}
-        <div className="swiggy-rest-offers-row">
-          <div className="rest-offer-pill">
-            <span className="offer-tag-icon">🏷️</span>
-            <div>
-              <strong>{restaurant.offer || '60% OFF UPTO ₹120'}</strong>
-              <small>USE CODE: BITEBOX60 | ABOVE ₹199</small>
-            </div>
-          </div>
-          <div className="rest-offer-pill">
-            <span className="offer-tag-icon">🚴</span>
-            <div>
-              <strong>FREE DELIVERY</strong>
-              <small>ON ORDERS ABOVE ₹149</small>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* FILTER & SEARCH TOOLBAR */}
-      <section className="swiggy-menu-toolbar">
-        {/* Search inside menu */}
-        <div className="menu-search-input-wrap">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
-            type="text"
-            placeholder={`Search for dishes in ${restaurant.name}...`}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          {searchQuery && (
-            <button type="button" className="menu-search-clear" onClick={() => setSearchQuery('')}>✕</button>
-          )}
-        </div>
-
-        {/* Veg / Non-Veg diet toggles */}
-        <div className="menu-diet-toggles">
-          <button
-            type="button"
-            className={`diet-toggle-btn ${dietFilter === 'all' ? 'active' : ''}`}
-            onClick={() => setDietFilter('all')}
-          >
-            All Items
-          </button>
-          <button
-            type="button"
-            className={`diet-toggle-btn veg ${dietFilter === 'veg' ? 'active' : ''}`}
-            onClick={() => setDietFilter(dietFilter === 'veg' ? 'all' : 'veg')}
-          >
-            <span className="diet-dot veg-dot">●</span> Veg Only
-          </button>
-          <button
-            type="button"
-            className={`diet-toggle-btn non-veg ${dietFilter === 'non-veg' ? 'active' : ''}`}
-            onClick={() => setDietFilter(dietFilter === 'non-veg' ? 'all' : 'non-veg')}
-          >
-            <span className="diet-dot non-veg-dot">●</span> Non-Veg
-          </button>
-        </div>
-      </section>
-
-      {/* Category Tabs */}
-      <div className="swiggy-menu-tabs">
-        {menuCategories.map((cat) => (
-          <button
-            key={cat.value}
-            type="button"
-            className={`menu-cat-btn ${selectedCategory === cat.value ? 'active' : ''}`}
-            onClick={() => setSelectedCategory(cat.value)}
-          >
-            {cat.label}
-          </button>
-        ))}
-      </div>
-
-      {/* MENU DISH LIST (Swiggy Style Dish Rows) */}
-      <section className="swiggy-dish-list">
-        <div className="dish-list-header">
-          <h2>
-            {selectedCategory === 'all' ? 'Recommended Menu' : selectedCategory.toUpperCase()} ({filteredMenu.length})
-          </h2>
-        </div>
-
-        {filteredMenu.length > 0 ? (
-          <div className="swiggy-dish-items">
-            {filteredMenu.map((dish) => {
-              const qty = getItemQty(dish.id)
-              return (
-                <article key={dish.id} className="swiggy-dish-row">
-                  <div className="swiggy-dish-info">
-                    {/* Diet indicator badge */}
-                    <span
-                      className={`diet-badge-indicator ${dish.isVeg ? 'veg' : 'non-veg'}`}
-                      title={dish.isVeg ? 'Vegetarian' : 'Non-Vegetarian'}
-                    >
-                      <span className="diet-inner-circle"></span>
-                    </span>
-
-                    <h3 className="swiggy-dish-name">{dish.name}</h3>
-                    <div className="swiggy-dish-price">₹{dish.price}</div>
-                    <p className="swiggy-dish-desc">{dish.desc}</p>
-                  </div>
-
-                  {/* Image & Add Button on the Right */}
-                  <div className="swiggy-dish-media">
-                    <img
-                      src={dish.img}
-                      alt={dish.name}
-                      loading="lazy"
-                      onError={(e) => {
-                        e.currentTarget.onerror = null
-                        e.currentTarget.src =
-                          'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=300&q=80'
-                      }}
-                    />
-                    <div className="swiggy-add-btn-wrap">
-                      {qty > 0 ? (
-                        <div className="swiggy-qty-control">
-                          <button
-                            type="button"
-                            onClick={() => handleDecreaseQty(dish.id)}
-                            aria-label="Decrease quantity"
-                          >
-                            −
-                          </button>
-                          <span>{qty}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleAddToCart(dish)}
-                            aria-label="Increase quantity"
-                          >
-                            +
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="swiggy-add-btn"
-                          onClick={() => handleAddToCart(dish)}
-                        >
-                          ADD
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        ) : (
-          <div className="empty-menu-msg">
-            <p>No dishes found matching your current filters or search query.</p>
             <button
               type="button"
-              className="swiggy-orange-btn"
-              onClick={() => {
-                setSelectedCategory('all')
-                setDietFilter('all')
-                setSearchQuery('')
-              }}
+              className="bb-btn bb-btn-primary bb-btn-sm"
+              onClick={() =>
+                changeCityWithCartCheck(restaurant.citySlug || restaurant.city, cart, () => {
+                  setCart([]);
+                  localStorage.removeItem('bitebox_cart');
+                })
+              }
             >
-              Reset Menu Filters
+              Switch City to {restaurant.city}
             </button>
           </div>
         )}
-      </section>
+
+        {/* Breadcrumb */}
+        <nav className="bb-breadcrumb" aria-label="Breadcrumb">
+          <Link to="/">Home</Link>
+          <span>/</span>
+          <span>{restaurant.city || 'Bengaluru'}</span>
+          <span>/</span>
+          <span>{restaurant.location}</span>
+          <span>/</span>
+          <strong>{restaurant.name}</strong>
+        </nav>
+
+        {/* TOP RESTAURANT HERO BANNER */}
+        <section className="bb-rest-hero">
+          <div className="bb-rest-hero__cover">
+            <img
+              src={restaurant.image || FALLBACK_COVER}
+              alt={restaurant.name}
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = FALLBACK_COVER;
+              }}
+            />
+            <span className={`bb-open-status ${isOpen ? 'open' : 'closed'}`}>
+              <CheckCircle2 size={14} />
+              <span>{isOpen ? 'Open Now' : 'Currently Paused'}</span>
+            </span>
+
+            <button
+              type="button"
+              className={`bb-rest-hero__fav ${favorited ? 'favorited' : ''}`}
+              onClick={() => toggleFavorite(restId)}
+              aria-label="Toggle favorite restaurant"
+            >
+              <Heart
+                size={18}
+                fill={favorited ? '#FF5A00' : 'none'}
+                color={favorited ? '#FF5A00' : '#202124'}
+              />
+            </button>
+          </div>
+
+          <div className="bb-rest-hero__body">
+            <div className="bb-rest-hero__logo" aria-hidden="true">
+              {restaurant.name.slice(0, 2).toUpperCase()}
+            </div>
+
+            <div className="bb-rest-hero__main">
+              <div className="bb-rest-hero__title-row">
+                <div>
+                  <h1>{restaurant.name}</h1>
+                  <p className="bb-rest-hero__cuisine">{restaurant.cuisine}</p>
+                </div>
+
+                <div className="bb-rest-hero__rating-box">
+                  <div className="bb-rating-pill bb-rating-pill--lg">
+                    <Star size={14} fill="currentColor" />
+                    <span>{Number(restaurant.rating || 4.4).toFixed(1)}</span>
+                  </div>
+                  <small>{restaurant.totalRatings || '1K+ ratings'}</small>
+                </div>
+              </div>
+
+              <div className="bb-rest-hero__meta-row">
+                <span>
+                  <MapPin size={15} /> {restaurant.location}, {restaurant.city} •{' '}
+                  {restaurant.distance || '2.0 km'}
+                </span>
+                <span>
+                  <Clock size={15} /> {restaurant.deliveryTime || '25-30 mins'}
+                </span>
+                <span>{restaurant.costForTwo || '₹400 for two'}</span>
+              </div>
+
+              {/* Offers Strip */}
+              <div className="bb-rest-hero__offers">
+                {restaurant.offer && (
+                  <div className="bb-rest-offer-pill">
+                    <Tag size={14} color="#FF7900" />
+                    <div>
+                      <strong>{restaurant.offer}</strong>
+                      <small>Automatically eligible on qualified orders</small>
+                    </div>
+                  </div>
+                )}
+                {cityOffers.slice(0, 2).map((offer) => (
+                  <div key={offer.code} className="bb-rest-offer-pill">
+                    <Tag size={14} color="#FF7900" />
+                    <div>
+                      <strong>USE {offer.code}</strong>
+                      <small>{offer.description}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* MENU WORKSPACE (Sidebar + Menu List + Desktop Cart Preview) */}
+        <section className={`bb-menu-workspace ${cart.length > 0 ? 'has-cart-preview' : ''}`}>
+          {/* Left Menu Categories Sidebar (Desktop) */}
+          <div className="bb-menu-sidebar-col">
+            <Sidebar
+              brandTitle="Menu Categories"
+              brandSubtitle={`${menuList.length} dishes`}
+              items={categoryItems}
+              activeId={selectedCategory}
+              onSelect={setSelectedCategory}
+            />
+          </div>
+
+          {/* Center Dish Catalog */}
+          <div className="bb-menu-main-col">
+            {/* Search & Diet Controls */}
+            <div className="bb-menu-controls">
+              <div className="bb-toolbar__search" style={{ flex: 1 }}>
+                <Search size={16} color="#6B7280" />
+                <input
+                  type="text"
+                  placeholder={`Search dishes in ${restaurant.name}...`}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                {searchQuery && (
+                  <button type="button" onClick={() => setSearchQuery('')} aria-label="Clear search">
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <div className="bb-diet-switch">
+                <button
+                  type="button"
+                  className={`bb-filter-pill ${dietFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => setDietFilter('all')}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  className={`bb-filter-pill ${dietFilter === 'veg' ? 'active veg' : ''}`}
+                  onClick={() => setDietFilter(dietFilter === 'veg' ? 'all' : 'veg')}
+                >
+                  <Leaf size={13} /> Veg
+                </button>
+                <button
+                  type="button"
+                  className={`bb-filter-pill ${dietFilter === 'non-veg' ? 'active' : ''}`}
+                  onClick={() => setDietFilter(dietFilter === 'non-veg' ? 'all' : 'non-veg')}
+                >
+                  <Flame size={13} /> Non-Veg
+                </button>
+              </div>
+            </div>
+
+            {/* Mobile Horizontal Category Tabs */}
+            <div className="bb-mobile-cat-tabs">
+              {categoryItems.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  className={`bb-chip-btn ${selectedCategory === cat.id ? 'active' : ''}`}
+                  onClick={() => setSelectedCategory(cat.id)}
+                >
+                  {cat.label} ({cat.badge})
+                </button>
+              ))}
+            </div>
+
+            {/* Recommended Highlight (when showing All & no search) */}
+            {selectedCategory === 'all' && !searchQuery && dietFilter === 'all' && recommendedDishes.length > 0 && (
+              <div className="bb-menu-group">
+                <div className="bb-menu-group__header">
+                  <h2>Recommended Items</h2>
+                  <span>{recommendedDishes.length} chef favorites</span>
+                </div>
+                <div className="bb-food-rows-list">
+                  {recommendedDishes.map((dish) => (
+                    <FoodCard
+                      key={`rec-${dish.id}`}
+                      dish={{ ...dish, bestseller: true }}
+                      variant="row"
+                      onAddOverride={handleAddToCart}
+                      onDecreaseOverride={handleDecreaseQty}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Full Filtered Menu List */}
+            <div className="bb-menu-group">
+              <div className="bb-menu-group__header">
+                <h2>
+                  {selectedCategory === 'all'
+                    ? 'Full Menu'
+                    : selectedCategory.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase())}
+                </h2>
+                <span>{filteredMenu.length} dishes</span>
+              </div>
+
+              {filteredMenu.length > 0 ? (
+                <div className="bb-food-rows-list">
+                  {filteredMenu.map((dish) => (
+                    <FoodCard
+                      key={dish.id}
+                      dish={dish}
+                      variant="row"
+                      onAddOverride={handleAddToCart}
+                      onDecreaseOverride={handleDecreaseQty}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="bb-empty-state">
+                  <p>No dishes found matching your current filter inside this restaurant.</p>
+                  <button
+                    type="button"
+                    className="bb-btn bb-btn-secondary bb-btn-sm"
+                    onClick={() => {
+                      setSelectedCategory('all');
+                      setDietFilter('all');
+                      setSearchQuery('');
+                    }}
+                  >
+                    Reset Menu Filters
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Desktop Sticky Cart Preview Panel */}
+          {cart.length > 0 && (
+            <aside className="bb-rest-cart-preview" aria-label="Cart Preview">
+              <div className="bb-cart-preview-card">
+                <div className="bb-cart-preview-card__header">
+                  <div>
+                    <h3>Your Cart</h3>
+                    <small>{cartItemCount} {cartItemCount === 1 ? 'item' : 'items'}</small>
+                  </div>
+                  <ShoppingBag size={20} color="#FF7900" />
+                </div>
+
+                <div className="bb-cart-preview-card__items">
+                  {cart.map((item) => (
+                    <div key={item.id} className="bb-cart-preview-row">
+                      <span className="bb-cart-preview-row__name">
+                        {item.name} × {item.qty || 1}
+                      </span>
+                      <strong>₹{(item.price || 0) * (item.qty || 1)}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="bb-cart-preview-card__total">
+                  <span>Item Subtotal</span>
+                  <strong>₹{cartSubtotal}</strong>
+                </div>
+
+                <Link to="/cart" className="bb-btn bb-btn-primary bb-btn-full">
+                  <span>View Cart &amp; Checkout</span>
+                  <ArrowRight size={16} />
+                </Link>
+              </div>
+            </aside>
+          )}
+        </section>
+      </div>
+
+      <Footer />
     </main>
-  )
+  );
 }

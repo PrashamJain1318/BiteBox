@@ -286,6 +286,22 @@ export default function Cart() {
       <div className="cart-content">
         {/* Left Column: Cart Items List */}
         <div className="cart-items-section">
+          {/* Restaurant Header Card */}
+          <div className="bb-cart-restaurant-banner">
+            <div>
+              <span className="bb-pill-badge">Ordering From</span>
+              <strong>{cart[0]?.restaurantName || 'BiteBox Partner Kitchen'}</strong>
+              <small>
+                {cart[0]?.restaurantCity || 'Fresh Delivery'} • {totalItems} {totalItems === 1 ? 'item' : 'items'}
+              </small>
+            </div>
+            {cart[0]?.restaurantId && (
+              <Link to={`/restaurant/${cart[0].restaurantId}`} className="bb-btn bb-btn-secondary bb-btn-sm">
+                Add More Items
+              </Link>
+            )}
+          </div>
+
           <div className="cart-items">
             {cart.map((item) => {
               const qty = item.qty || 1

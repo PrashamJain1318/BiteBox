@@ -435,25 +435,28 @@ export default function LiveTrackingMap({
           id="tracking-live-map-canvas"
         />
 
-        {/* Floating Rider Status Widget */}
-        <div className="rider-floating-hud">
-          <div className="rider-hud-left">
-            <span className="hud-rider-icon">🛵</span>
-            <div>
-              <strong>{partnerName}</strong>
-              <p>
-                {activeStep === 4
-                  ? 'Moving towards your location'
-                  : activeStep === 5
-                  ? 'Order Delivered'
-                  : 'At Restaurant Kitchen'}
-              </p>
+        {/* Floating Rider Status Widget (only shown when partner is assigned) */}
+        {tracking?.deliveryPartner && (
+          <div className="rider-floating-hud">
+            <div className="rider-hud-left">
+              <span className="hud-rider-icon">🛵</span>
+              <div>
+                <strong>{partnerName}</strong>
+                <p>
+                  {activeStep === 4
+                    ? 'Moving along simulated delivery route'
+                    : activeStep === 5
+                    ? 'Order Delivered'
+                    : 'Waiting at Restaurant Kitchen'}
+                </p>
+              </div>
+            </div>
+            <div className="rider-hud-coords">
+              {tracking?.isSimulated !== false ? 'Simulated Demo: ' : 'Location: '}
+              {riderLoc.lat.toFixed(4)}, {riderLoc.lng.toFixed(4)}
             </div>
           </div>
-          <div className="rider-hud-coords">
-            GPS: {riderLoc.lat.toFixed(4)}, {riderLoc.lng.toFixed(4)}
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

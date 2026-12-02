@@ -1,457 +1,459 @@
-import { useState, useEffect, useCallback } from 'react'
-import { useParams, Link } from 'react-router-dom'
-import { apiFetch } from '../api/apiConfig'
-import LiveTrackingMap from './LiveTrackingMap'
-import '../style.css'
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import {
+  Check,
+  Clock,
+  ChefHat,
+  Bike,
+  PartyPopper,
+  ClipboardCheck,
+  MapPin,
+  Phone,
+  HelpCircle,
+  Info,
+  Store,
+  RotateCcw,
+  Star,
+  Package,
+  ArrowRight,
+  Sliders,
+} from 'lucide-react';
+import { apiFetch } from '../api/apiConfig';
+import LiveTrackingMap from './LiveTrackingMap';
+import Footer from '../components/layout/Footer';
+import '../style.css';
 
 export default function TrackOrderPage() {
-  const { orderId } = useParams()
+  const { orderId } = useParams();
 
-  const [order, setOrder] = useState(null)
-  const [tracking, setTracking] = useState(null)
-  const [allOrders, setAllOrders] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [activeStep, setActiveStep] = useState(1) // 1: Placed, 2: Confirmed, 3: Preparing, 4: Out for Delivery, 5: Delivered
-  const [remainingSeconds, setRemainingSeconds] = useState(0)
-  const [isDemoAdvancing, setIsDemoAdvancing] = useState(false)
-  const [errorMsg, setErrorMsg] = useState('')
+  const [order, setOrder] = useState(null);
+  const [tracking, setTracking] = useState(null);
+  const [allOrders, setAllOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeStep, setActiveStep] = useState(1);
+  const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [isDemoAdvancing, setIsDemoAdvancing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  // Status mapping to 5-step stepper
   const getStepNumber = (status) => {
     switch (status) {
       case 'placed':
-        return 1
+        return 1;
       case 'confirmed':
-        return 2
+        return 2;
       case 'preparing':
-        return 3
+        return 3;
       case 'out_for_delivery':
-        return 4
+        return 4;
       case 'delivered':
-        return 5
+        return 5;
       case 'cancelled':
-        return 0
+        return 0;
       default:
-        return 1
+        return 1;
     }
-  }
+  };
 
-  // Fetch tracking data from backend
   const fetchTrackingData = useCallback(async () => {
-    if (!orderId) return
+    if (!orderId) return;
 
     try {
-      // 1. Try dedicated live tracking endpoint
-      const res = await apiFetch(`/orders/${orderId}/tracking`)
-      const data = await res.json()
+      const res = await apiFetch(`/orders/${orderId}/tracking`);
+      const data = await res.json();
 
       if (data.success && data.data) {
-        setTracking(data.data)
-        if (data.order) setOrder(data.order)
-        const step = getStepNumber(data.data.orderStatus)
-        setActiveStep(step)
+        setTracking(data.data);
+        if (data.order) setOrder(data.order);
+        const step = getStepNumber(data.data.orderStatus);
+        setActiveStep(step);
         if (typeof data.data.remainingSeconds === 'number') {
-          setRemainingSeconds(data.data.remainingSeconds)
+          setRemainingSeconds(data.data.remainingSeconds);
         }
-        return data.data
+        return data.data;
       }
 
-      // 2. Fallback to general order endpoint
-      const resOrder = await apiFetch(`/orders/${orderId}`)
-      const dataOrder = await resOrder.json()
+      const resOrder = await apiFetch(`/orders/${orderId}`);
+      const dataOrder = await resOrder.json();
       if (dataOrder.success && dataOrder.order) {
-        setOrder(dataOrder.order)
+        setOrder(dataOrder.order);
         if (dataOrder.tracking) {
-          setTracking(dataOrder.tracking)
-          setActiveStep(getStepNumber(dataOrder.tracking.orderStatus))
+          setTracking(dataOrder.tracking);
+          setActiveStep(getStepNumber(dataOrder.tracking.orderStatus));
           if (typeof dataOrder.tracking.remainingSeconds === 'number') {
-            setRemainingSeconds(dataOrder.tracking.remainingSeconds)
+            setRemainingSeconds(dataOrder.tracking.remainingSeconds);
           }
         } else {
-          setActiveStep(getStepNumber(dataOrder.order.orderStatus))
+          setActiveStep(getStepNumber(dataOrder.order.orderStatus));
         }
       }
     } catch (err) {
-      console.warn('⚠️ Order tracking fetch warning:', err.message)
+      console.warn('Order tracking fetch notice:', err.message);
     }
-  }, [orderId])
+  }, [orderId]);
 
-  // Initial load
   useEffect(() => {
     if (orderId) {
-      setLoading(true)
-      fetchTrackingData().finally(() => setLoading(false))
+      setLoading(true);
+      fetchTrackingData().finally(() => setLoading(false));
     } else {
-      // Fetch order history for /my-orders
       apiFetch('/orders/my-orders')
         .then((res) => res.json())
         .then((data) => {
           if (data.success && data.orders) {
-            setAllOrders(data.orders)
+            setAllOrders(data.orders);
           }
         })
         .catch((err) => console.warn(err))
-        .finally(() => setLoading(false))
+        .finally(() => setLoading(false));
     }
-  }, [orderId, fetchTrackingData])
+  }, [orderId, fetchTrackingData]);
 
-  // Background polling every 3.5 seconds while order is active
   useEffect(() => {
-    if (!orderId) return
-
+    if (!orderId) return;
     const pollInterval = setInterval(() => {
-      // Stop polling once delivered or cancelled
-      if (activeStep === 5 || activeStep === 0) {
-        return
-      }
-      fetchTrackingData()
-    }, 3500)
+      if (activeStep === 5 || activeStep === 0) return;
+      fetchTrackingData();
+    }, 3500);
+    return () => clearInterval(pollInterval);
+  }, [orderId, activeStep, fetchTrackingData]);
 
-    return () => clearInterval(pollInterval)
-  }, [orderId, activeStep, fetchTrackingData])
-
-  // Local second-by-second countdown ticker
   useEffect(() => {
-    if (remainingSeconds <= 0 || activeStep === 5 || activeStep === 0) return
-
+    if (remainingSeconds <= 0 || activeStep === 5 || activeStep === 0) return;
     const secondTimer = setInterval(() => {
-      setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0))
-    }, 1000)
+      setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(secondTimer);
+  }, [remainingSeconds, activeStep]);
 
-    return () => clearInterval(secondTimer)
-  }, [remainingSeconds, activeStep])
-
-  // Helper to format remaining time
   const formatCountdown = (totalSecs) => {
-    if (activeStep === 5) return 'Delivered • Enjoy your meal!'
-    if (activeStep === 0) return 'Order Cancelled'
-    if (totalSecs <= 0) return 'Arriving momentarily...'
-    const mins = Math.floor(totalSecs / 60)
-    const secs = totalSecs % 60
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} mins`
-  }
+    if (activeStep === 5) return 'Delivered • Enjoy your meal!';
+    if (activeStep === 0) return 'Order Cancelled';
+    if (totalSecs <= 0) return 'Arriving momentarily...';
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} mins`;
+  };
 
-  // Fast-forward / Reset simulation for instant testing
   const handleDemoAdvance = async (targetStatus) => {
-    if (!orderId || isDemoAdvancing) return
-    setIsDemoAdvancing(true)
-    setErrorMsg('')
-
+    if (!orderId || isDemoAdvancing) return;
+    setIsDemoAdvancing(true);
+    setErrorMsg('');
     try {
       const res = await apiFetch(`/orders/${orderId}/demo-advance`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetStatus }),
-      })
-      const data = await res.json()
+      });
+      const data = await res.json();
       if (data.success) {
-        await fetchTrackingData()
+        await fetchTrackingData();
       } else {
-        setErrorMsg(data.message || 'Failed to advance demo status.')
+        setErrorMsg(data.message || 'Failed to advance demo status.');
       }
     } catch (err) {
-      setErrorMsg(err.message || 'Network error advancing demo.')
+      setErrorMsg(err.message || 'Network error advancing demo.');
     } finally {
-      setIsDemoAdvancing(false)
+      setIsDemoAdvancing(false);
     }
-  }
-
-
+  };
 
   if (loading) {
     return (
-      <div className="track-order-container">
-        <div className="status-spinner-wrap">
-          <div className="status-spinner" />
-          <p>Connecting to BiteBox live delivery network...</p>
+      <main className="bb-page-shell">
+        <div className="bb-container">
+          <div className="bb-loading-state">
+            <div className="status-spinner" />
+            <p>Fetching order status from BiteBox Kitchen Network...</p>
+          </div>
         </div>
-      </div>
-    )
+      </main>
+    );
   }
 
-  // ORDER HISTORY VIEW (When on /my-orders)
+  // ORDER HISTORY VIEW (/my-orders)
   if (!orderId) {
     return (
-      <div className="my-orders-container">
-        <div className="my-orders-header">
-          <h1>My Orders History</h1>
-          <p>Track your past meals and active live deliveries in real-time</p>
-        </div>
-
-        {allOrders.length === 0 ? (
-          <div className="empty-orders-card">
-            <span className="empty-icon">🍽️</span>
-            <h3>No orders placed yet</h3>
-            <p>You haven't ordered anything yet. Explore our delicious menu!</p>
-            <Link to="/" className="browse-menu-btn">
-              Explore Food Menu
+      <main className="bb-page-shell">
+        <div className="bb-container" style={{ maxWidth: '920px' }}>
+          <div className="bb-page-top-bar">
+            <div>
+              <h1>My Orders</h1>
+              <p>Track active deliveries and review past BiteBox meals</p>
+            </div>
+            <Link to="/profile?tab=orders" className="bb-btn bb-btn-secondary bb-btn-sm">
+              Account Hub
             </Link>
           </div>
-        ) : (
-          <div className="orders-history-list">
-            {allOrders.map((ord) => (
-              <div key={ord._id || ord.orderId} className="order-history-card">
-                <div className="order-card-header">
-                  <div>
-                    <strong className="order-card-id">{ord.orderId}</strong>
-                    <span className="order-card-date">
-                      {new Date(ord.placedAt || ord.createdAt).toLocaleString()}
-                    </span>
-                  </div>
-                  <span className={`order-status-badge ${ord.orderStatus}`}>
-                    {ord.orderStatus.replace('_', ' ').toUpperCase()}
-                  </span>
-                </div>
 
-                <div className="order-card-items">
-                  {ord.items.map((i, idx) => (
-                    <span key={idx} className="item-chip">
-                      {i.name} (×{i.quantity})
-                    </span>
-                  ))}
-                </div>
-
-                <div className="order-card-footer">
-                  <div className="footer-price">
-                    <span>Total:</span>
-                    <strong>₹{ord.pricing?.grandTotal || ord.totalAmount}</strong>
-                    <span className={`payment-tag ${ord.paymentStatus}`}>
-                      {ord.paymentStatus.toUpperCase()}
-                    </span>
-                  </div>
-                  <Link to={`/track-order/${ord.orderId}`} className="track-link-btn">
-                    Track Live Order →
-                  </Link>
-                </div>
+          {allOrders.length === 0 ? (
+            <div className="bb-empty-state" style={{ marginBottom: '48px' }}>
+              <div className="bb-empty-state__icon">
+                <Package size={28} />
               </div>
-            ))}
-          </div>
-        )}
-      </div>
-    )
+              <h3>No orders placed yet</h3>
+              <p>Place an order from your favorite restaurant to track delivery progress here.</p>
+              <Link to="/" className="bb-btn bb-btn-primary">
+                Browse Restaurants
+              </Link>
+            </div>
+          ) : (
+            <div className="bb-orders-stack" style={{ marginBottom: '48px' }}>
+              {allOrders.map((ord) => (
+                <article key={ord._id || ord.orderId} className="bb-order-card">
+                  <div className="bb-order-card__top">
+                    <div>
+                      <strong>{ord.items?.[0]?.restaurantName || 'BiteBox Partner Kitchen'}</strong>
+                      <span className="bb-order-card__id">
+                        {ord.orderId} • {new Date(ord.placedAt || ord.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <span className={`bb-status-pill status-${ord.orderStatus}`}>
+                      {ord.orderStatus.replace(/_/g, ' ').toUpperCase()}
+                    </span>
+                  </div>
+
+                  <div className="bb-order-card__items">
+                    {ord.items.map((i, idx) => (
+                      <span key={idx} className="bb-dish-chip">
+                        {i.name} × {i.quantity}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="bb-order-card__footer">
+                    <div className="bb-order-card__total">
+                      <span>Grand Total:</span>
+                      <strong>₹{ord.pricing?.grandTotal || ord.totalAmount}</strong>
+                      <span className={`bb-pay-pill ${ord.paymentStatus}`}>
+                        {ord.paymentStatus?.toUpperCase()}
+                      </span>
+                    </div>
+                    <Link to={`/track-order/${ord.orderId}`} className="bb-btn bb-btn-primary bb-btn-sm">
+                      <span>Track Order</span>
+                      <ArrowRight size={14} />
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+        <Footer />
+      </main>
+    );
   }
 
   // SINGLE ORDER TRACKING VIEW
-  const partner = tracking?.deliveryPartner || order?.deliveryPartner
+  const partner = tracking?.deliveryPartner || order?.deliveryPartner;
+  const restaurantName = order?.items?.[0]?.restaurantName || tracking?.restaurant?.name || 'BiteBox Partner Kitchen';
+  const isSimulated = tracking?.isSimulated !== false;
 
   const steps = [
-    { num: 1, label: 'Order Placed', time: 'Just now', icon: '📝' },
-    { num: 2, label: 'Order Confirmed', time: 'Confirmed by Restaurant', icon: '✓' },
-    { num: 3, label: 'Preparing Food', time: 'Chef is cooking', icon: '👨‍🍳' },
-    { num: 4, label: 'Out for Delivery', time: 'Rider is on the way', icon: '🛵' },
-    { num: 5, label: 'Delivered', time: 'Enjoy your meal!', icon: '🎉' },
-  ]
+    { num: 1, label: 'Order Placed', sub: 'Received by BiteBox', icon: ClipboardCheck },
+    { num: 2, label: 'Order Confirmed', sub: 'Confirmed by Kitchen', icon: Check },
+    { num: 3, label: 'Preparing Food', sub: 'Chef is cooking', icon: ChefHat },
+    { num: 4, label: 'Out for Delivery', sub: 'On the way to you', icon: Bike },
+    { num: 5, label: 'Delivered', sub: 'Enjoy your meal', icon: PartyPopper },
+  ];
 
   return (
-    <div className="track-order-container">
-      <div className="track-order-card">
-        {/* Tracking Card Header */}
-        <div className="track-header">
-          <div>
-            <div className="track-badge-row">
-              <span className="track-sub">LIVE DELIVERY STATUS</span>
-              <span className="demo-live-pill">⚡ SIMULATED LIVE TRACKING</span>
+    <main className="bb-page-shell">
+      <div className="bb-container" style={{ maxWidth: '1040px' }}>
+        <div className="bb-track-card">
+          {/* Header */}
+          <div className="bb-track-header">
+            <div>
+              <div className="bb-track-eyebrow-row">
+                <span className="bb-pill-badge">
+                  <Clock size={13} /> ETA: {formatCountdown(remainingSeconds)}
+                </span>
+                {isSimulated && (
+                  <span className="bb-sim-badge">
+                    <Info size={13} /> SIMULATED DEMO TRACKING
+                  </span>
+                )}
+              </div>
+              <h1 className="bb-track-title">Order {order?.orderId || orderId}</h1>
+              <p className="bb-track-sub">
+                <Store size={15} /> Prepared by <strong>{restaurantName}</strong>
+              </p>
             </div>
-            <h1 className="track-order-id">Order {order?.orderId || orderId}</h1>
-            <p className="track-est-time">
-              Estimated Delivery: <strong>{formatCountdown(remainingSeconds)}</strong>
-              {activeStep < 5 && activeStep > 0 && (
-                <span className="live-dot-pulse">● Live Tracking</span>
-              )}
-            </p>
-          </div>
-          <Link to="/my-orders" className="all-orders-link">
-            View All Orders
-          </Link>
-        </div>
 
-        {/* 5-Step Live Stepper */}
-        <div className="stepper-horizontal">
-          {steps.map((s) => {
-            const isDone = activeStep >= s.num
-            const isCurrent = activeStep === s.num
-            return (
-              <div
-                key={s.num}
-                className={`stepper-node ${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''}`}
-              >
-                <div className="stepper-circle">{isDone ? s.icon : s.num}</div>
-                <div className="stepper-info">
-                  <strong>{s.label}</strong>
-                  <span>{s.time}</span>
+            <div className="bb-track-header__actions">
+              <Link to="/profile?tab=support" className="bb-btn bb-btn-secondary bb-btn-sm">
+                <HelpCircle size={15} />
+                <span>Contact Support</span>
+              </Link>
+              <Link to="/my-orders" className="bb-btn bb-btn-ghost bb-btn-sm">
+                All Orders
+              </Link>
+            </div>
+          </div>
+
+          {/* 5-Step Progress Timeline (Green = Completed, Orange = Active) */}
+          <div className="bb-stepper" aria-label="Order Status Timeline">
+            {steps.map((s) => {
+              const isCompleted = activeStep > s.num || activeStep === 5;
+              const isCurrent = activeStep === s.num && activeStep < 5;
+              const StepIcon = s.icon;
+              return (
+                <div
+                  key={s.num}
+                  className={`bb-stepper-node ${isCompleted ? 'completed' : ''} ${
+                    isCurrent ? 'active' : ''
+                  }`}
+                >
+                  <div className="bb-stepper-circle">
+                    {isCompleted ? <Check size={18} strokeWidth={2.6} /> : <StepIcon size={18} />}
+                  </div>
+                  <div className="bb-stepper-text">
+                    <strong>{s.label}</strong>
+                    <span>{s.sub}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Map & Route View */}
+          <section className="bb-track-map-card">
+            <div className="bb-track-map-card__header">
+              <div>
+                <h3>Live Delivery Map</h3>
+                <p>
+                  {isSimulated
+                    ? 'Demo mode: Rider progression along street waypoints is simulated for demonstration purposes.'
+                    : 'Showing restaurant, delivery destination, and active courier route.'}
+                </p>
+              </div>
+            </div>
+
+            <LiveTrackingMap tracking={tracking} activeStep={activeStep} orderId={orderId} />
+          </section>
+
+          {/* Delivery Partner Section */}
+          {partner ? (
+            <div className="bb-partner-card assigned">
+              <div className="bb-partner-card__left">
+                <div className="bb-partner-avatar">
+                  <Bike size={22} color="#FF7900" />
+                </div>
+                <div>
+                  <div className="bb-partner-name-row">
+                    <h4>{partner.name}</h4>
+                    <span className="bb-verified-pill">Assigned Valet</span>
+                  </div>
+                  <p>
+                    <Star size={13} fill="#16A34A" color="#16A34A" /> {partner.rating || 4.8} Rating •{' '}
+                    {partner.completedDeliveries || 1200}+ deliveries • {partner.vehicle || 'Scooter'}
+                  </p>
                 </div>
               </div>
-            )
-          })}
-        </div>
-
-        {/* Interactive Live Courier Route & GPS Telemetry Map */}
-        <div className="demo-map-section">
-          <div className="demo-map-header">
-            <div className="demo-map-title-wrap">
-              <span className="map-badge-icon">🗺️</span>
-              <h3>Live Courier Route & GPS Telemetry</h3>
+              <a href={`tel:${partner.phone}`} className="bb-btn bb-btn-secondary bb-btn-sm">
+                <Phone size={15} />
+                <span>Call Partner</span>
+              </a>
             </div>
-          </div>
-
-          <LiveTrackingMap
-            tracking={tracking}
-            activeStep={activeStep}
-            orderId={orderId}
-          />
-
-          <div className="demo-map-disclaimer">
-            <span>ℹ️</span>
-            <p>
-              <strong>Demo simulation:</strong> Rider movement along the street route is simulated in real-time between 8–10 minutes.
-            </p>
-          </div>
-        </div>
-
-        {/* Delivery Partner Box */}
-        {partner ? (
-          <div className="rider-card assigned">
-            <div className="rider-avatar">🛵</div>
-            <div className="rider-details">
-              <div className="rider-name-row">
-                <h4>{partner.name}</h4>
-                <span className="partner-verified-badge">✓ Assigned Valet</span>
+          ) : (
+            <div className="bb-partner-card searching">
+              <div className="bb-partner-card__left">
+                <div className="bb-partner-avatar searching">
+                  <Clock size={22} color="#FF7900" />
+                </div>
+                <div>
+                  <h4>Assigning Delivery Partner...</h4>
+                  <p>Matching an available courier near {restaurantName}.</p>
+                </div>
               </div>
-              <p>
-                ⭐ {partner.rating || 4.8} Rating • {partner.completedDeliveries || 1200}+ safe deliveries • {partner.vehicle || 'Scooter'}
-              </p>
+              <span className="bb-pill-badge">Searching...</span>
             </div>
-            <a href={`tel:${partner.phone}`} className="call-rider-btn">
-              📞 Call Partner
-            </a>
-          </div>
-        ) : (
-          <div className="rider-card searching">
-            <div className="rider-searching-icon">
-              <div className="pulse-ring" />
-              <span>🔍</span>
-            </div>
-            <div className="rider-details">
-              <h4>Assigning Valet Delivery Partner...</h4>
-              <p>
-                Searching available riders near kitchen (assigns in 15–20s) • Hold tight!
-              </p>
-            </div>
-            <span className="rider-finding-badge">Finding Rider...</span>
-          </div>
-        )}
+          )}
 
-        {/* Order Details & Summary Breakdown */}
-        <div className="track-details-grid">
-          <div className="track-items-box">
-            <h3>Dishes in this order</h3>
-            <ul>
-              {order?.items?.map((item, idx) => (
-                <li key={idx}>
-                  <div>
-                    <strong>{item.name}</strong>
-                    <span>Quantity: {item.quantity}</span>
-                  </div>
-                  <strong>₹{item.price * item.quantity}</strong>
-                </li>
+          {/* Dishes + Delivery Address Breakdown */}
+          <div className="bb-track-details-grid">
+            <div className="bb-track-box">
+              <h3>Ordered Dishes</h3>
+              <ul className="bb-track-items-ul">
+                {order?.items?.map((item, idx) => (
+                  <li key={idx}>
+                    <div>
+                      <strong>{item.name}</strong>
+                      <span>Qty: {item.quantity}</span>
+                    </div>
+                    <strong>₹{item.price * item.quantity}</strong>
+                  </li>
+                ))}
+              </ul>
+              <div className="bb-track-grand-row">
+                <span>Grand Total ({order?.paymentMethod?.toUpperCase() || 'COD'})</span>
+                <strong>₹{order?.pricing?.grandTotal || 0}</strong>
+              </div>
+            </div>
+
+            <div className="bb-track-box">
+              <h3>Delivery Destination</h3>
+              <div className="bb-track-addr">
+                <p className="bb-track-addr__name">
+                  <MapPin size={15} color="#FF7900" />
+                  <strong>{order?.deliveryAddress?.fullName}</strong>
+                  <span>{order?.deliveryAddress?.tag || 'Home'}</span>
+                </p>
+                <p>
+                  {order?.deliveryAddress?.addressLine}, {order?.deliveryAddress?.area}
+                </p>
+                <p>
+                  {order?.deliveryAddress?.city} – {order?.deliveryAddress?.pincode}
+                </p>
+                <p>Phone: {order?.deliveryAddress?.phone}</p>
+              </div>
+              <div className="bb-track-pay-row">
+                <span>Payment Status:</span>
+                <span className={`bb-pay-pill ${order?.paymentStatus || 'unpaid'}`}>
+                  {(order?.paymentStatus || 'unpaid').toUpperCase()}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Demo Simulation Controls */}
+          <div className="bb-demo-controls">
+            <div className="bb-demo-controls__head">
+              <Sliders size={15} color="#FF7900" />
+              <strong>Demo Simulation Controls</strong>
+              <span>Jump between simulated stages to test the 5-step tracker:</span>
+            </div>
+            {errorMsg && <p className="bb-inline-alert error">{errorMsg}</p>}
+            <div className="bb-demo-controls__btns">
+              {[
+                { key: 'placed', label: '1. Placed' },
+                { key: 'confirmed', label: '2. Confirmed' },
+                { key: 'preparing', label: '3. Preparing' },
+                { key: 'out_for_delivery', label: '4. Out for Delivery' },
+                { key: 'delivered', label: '5. Delivered' },
+              ].map((btn, idx) => (
+                <button
+                  key={btn.key}
+                  type="button"
+                  className={`bb-filter-pill ${activeStep === idx + 1 ? 'active' : ''}`}
+                  onClick={() => handleDemoAdvance(btn.key)}
+                  disabled={isDemoAdvancing}
+                >
+                  {btn.label}
+                </button>
               ))}
-            </ul>
-          </div>
-
-          <div className="track-delivery-box">
-            <h3>Delivery Address</h3>
-            <p className="recipient-name">
-              <strong>{order?.deliveryAddress?.fullName}</strong> (
-              {order?.deliveryAddress?.tag})
-            </p>
-            <p>
-              {order?.deliveryAddress?.addressLine}, {order?.deliveryAddress?.area}
-            </p>
-            <p>
-              {order?.deliveryAddress?.city} - {order?.deliveryAddress?.pincode}
-            </p>
-            <p>Phone: {order?.deliveryAddress?.phone}</p>
-
-            <div className="track-price-pill">
-              <span>Grand Total ({order?.paymentMethod?.toUpperCase()}):</span>
-              <strong>₹{order?.pricing?.grandTotal || 'Paid'}</strong>
-            </div>
-            <div className="track-payment-status-pill">
-              Payment Status:{' '}
-              <span className={`payment-tag ${order?.paymentStatus}`}>
-                {order?.paymentStatus ? order.paymentStatus.toUpperCase() : 'UNPAID'}
-              </span>
+              <button
+                type="button"
+                className="bb-filter-pill clear"
+                onClick={() => handleDemoAdvance('reset')}
+                disabled={isDemoAdvancing}
+              >
+                <RotateCcw size={13} /> Reset
+              </button>
             </div>
           </div>
-        </div>
-
-        {/* Demo Fast-Forward / Status Simulation Controls */}
-        <div className="demo-controls-panel">
-          <div className="demo-controls-header">
-            <span className="demo-chip">🧪 DEMO TEST CONTROLS</span>
-            <span className="demo-note">
-              Click any stage to instantly test the 5-step lifecycle and live map without waiting:
-            </span>
-          </div>
-          {errorMsg && <p className="demo-error-banner">{errorMsg}</p>}
-          <div className="demo-action-buttons">
-            <button
-              type="button"
-              className={`demo-btn ${activeStep === 1 ? 'active' : ''}`}
-              onClick={() => handleDemoAdvance('placed')}
-              disabled={isDemoAdvancing}
-            >
-              1. Placed (Searching Rider)
-            </button>
-            <button
-              type="button"
-              className={`demo-btn ${activeStep === 2 ? 'active' : ''}`}
-              onClick={() => handleDemoAdvance('confirmed')}
-              disabled={isDemoAdvancing}
-            >
-              2. Confirmed (Assigns Partner)
-            </button>
-            <button
-              type="button"
-              className={`demo-btn ${activeStep === 3 ? 'active' : ''}`}
-              onClick={() => handleDemoAdvance('preparing')}
-              disabled={isDemoAdvancing}
-            >
-              3. Preparing Food
-            </button>
-            <button
-              type="button"
-              className={`demo-btn ${activeStep === 4 ? 'active' : ''}`}
-              onClick={() => handleDemoAdvance('out_for_delivery')}
-              disabled={isDemoAdvancing}
-            >
-              4. Out for Delivery (Rider Moving)
-            </button>
-            <button
-              type="button"
-              className={`demo-btn ${activeStep === 5 ? 'active' : ''}`}
-              onClick={() => handleDemoAdvance('delivered')}
-              disabled={isDemoAdvancing}
-            >
-              5. Delivered
-            </button>
-            <button
-              type="button"
-              className="demo-btn reset-btn"
-              onClick={() => handleDemoAdvance('reset')}
-              disabled={isDemoAdvancing}
-            >
-              🔄 Reset to Start
-            </button>
-          </div>
-        </div>
-
-        <div className="track-footer-actions">
-          <Link to="/" className="order-more-btn">
-            Order More Dishes
-          </Link>
         </div>
       </div>
-    </div>
-  )
+      <Footer />
+    </main>
+  );
 }

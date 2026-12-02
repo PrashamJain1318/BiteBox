@@ -19,6 +19,7 @@ import paymentRoutes from './routes/paymentRoutes.js';
 import addressRoutes from './routes/addressRoutes.js';
 import cityRoutes from './routes/cityRoutes.js';
 import restaurantRoutes from './routes/restaurantRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 
 dotenv.config();
@@ -111,6 +112,10 @@ app.use('/api/orders', orderRoutes); // Alias for compatibility
 // Razorpay Payments routes
 app.use('/api/v1/payments', paymentRoutes);
 app.use('/api/payments', paymentRoutes); // Alias for compatibility
+
+// Admin & Partner Dashboard Analytics routes
+app.use('/api/v1/admin', adminRoutes);
+app.use('/api/admin', adminRoutes);
 
 // Direct Standard Razorpay Endpoints (POST /api/create-order & POST /api/verify-payment)
 import { createStandardOrder, verifyStandardPayment } from './controllers/paymentController.js';

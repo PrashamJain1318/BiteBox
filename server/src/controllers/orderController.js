@@ -19,7 +19,7 @@ import {
 seedDeliveryPartners().catch(() => {});
 
 // In-memory fallback orders store for resilient offline dev support
-let fallbackOrders = [];
+export let fallbackOrders = [];
 
 // Helper to check MongoDB connection state
 const isDbConnected = () => mongoose.connection.readyState === 1;
@@ -757,6 +757,71 @@ export const cancelOrder = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to cancel order.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * @desc    Update order status from Partner or Admin Dashboard
+ * @route   PATCH /api/v1/orders/:id/status
+ * @access  Private / Partner / Admin
+ */
+export const updateOrderStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const allowed = ['placed', 'confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+
+    if (!allowed.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status. Allowed values: ${allowed.join(', ')}`,
+      });
+    }
+
+    let order = null;
+    if (isDbConnected()) {
+      order = await Order.findOne({
+        $or: [{ _id: mongoose.isValidObjectId(id) ? id : null }, { orderId: id }],
+      });
+    } else {
+      order = fallbackOrders.find((o) => o._id === id || o.orderId === id);
+    }
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found.' });
+    }
+
+    order.orderStatus = status;
+    if (['confirmed', 'preparing', 'out_for_delivery'].includes(status) && !order.deliveryPartner) {
+      order.deliveryPartner = await assignDeliveryPartner(order.orderId);
+      order.deliveryPartnerAssignedAt = order.deliveryPartnerAssignedAt || new Date();
+    }
+    if (status === 'delivered') {
+      order.deliveryCompletedAt = new Date();
+      order.deliveredAt = new Date();
+      if (order.paymentMethod === 'cod') {
+        order.paymentStatus = 'paid';
+      }
+      await releaseDeliveryPartner(order.orderId);
+    } else if (status === 'cancelled') {
+      await releaseDeliveryPartner(order.orderId);
+    }
+
+    if (typeof order.save === 'function') {
+      await order.save();
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Order status updated to ${status}.`,
+      order,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update order status.',
       error: error.message,
     });
   }
